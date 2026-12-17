@@ -1,0 +1,477 @@
+//! UI tests: drive the real user interface through its accessibility tree
+//! (no window, no GPU needed).
+
+use std::collections::HashMap;
+
+use eframe::egui::{Key, Modifiers, ThemePreference};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use hexbincalc::app::{HexBinApp, Settings};
+use hexbincalc::convert::{BitWidth, Radix, Signedness, Value};
+use hexbincalc::i18n::{DE, EN, Language, Texts, fill};
+use hexbincalc::update::{CURRENT_VERSION, UpdateError, UpdateResult, UpdateStatus};
+
+// ---- Helpers ---------------------------------------------------------------------
+
+fn settings(raw: u64, width: BitWidth, signedness: Signedness, language: Language) -> Settings {
+    Settings {
+        value: Value::new(raw, width, signedness),
+        language,
+        theme: ThemePreference::Light,
+    }
+}
+
+fn app(settings: Settings) -> HexBinApp {
+    // Tests must never go online – the update check is replaced.
+    // Auto-scaling is off so the layout does not depend on the harness size.
+    HexBinApp::from_settings(settings)
+        .with_update_checker(|| Err(UpdateError::Connection("offline (test)".into())))
+        .with_auto_scale(false)
+}
+
+fn harness_with(app: HexBinApp) -> Harness<'static, HexBinApp> {
+    let mut h = Harness::builder()
+        .with_size([1000.0, 700.0])
+        .build_ui_state(|ui, app: &mut HexBinApp| app.show(ui), app);
+    h.run(); // first frames: install fonts, apply theme
+    h
+}
+
+/// English UI with the given value.
+fn harness(raw: u64, width: BitWidth, signedness: Signedness) -> Harness<'static, HexBinApp> {
+    harness_with(app(settings(raw, width, signedness, Language::English)))
+}
+
+fn t(h: &Harness<'_, HexBinApp>) -> &'static Texts {
+    h.state().language().texts()
+}
+
+/// Clicks into an input field, selects everything and types the new text.
+fn enter(h: &mut Harness<'_, HexBinApp>, radix: Radix, text: &str) {
+    let label = t(h).radix_label(radix);
+    h.get_by_label(&label).click();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run();
+    h.get_by_label(&label).type_text(text);
+    h.run();
+}
+
+fn click(h: &mut Harness<'_, HexBinApp>, label: &str) {
+    h.get_by_label(label).click();
+    h.run();
+}
+
+fn open_menu(h: &mut Harness<'_, HexBinApp>, menu: &str) {
+    click(h, menu);
+}
+
+fn is_toggled(h: &Harness<'_, HexBinApp>, bit: u32) -> bool {
+    h.get_by_label(&format!("Bit {bit}"))
+        .accesskit_node()
+        .toggled()
+        .is_some_and(|t| t == eframe::egui::accesskit::Toggled::True)
+}
+
+fn is_disabled(h: &Harness<'_, HexBinApp>, label: &str) -> bool {
+    h.get_by_label(label).accesskit_node().is_disabled()
+}
+
+/// Minimal in-memory implementation of eframe's storage.
+#[derive(Default)]
+struct MemoryStorage(HashMap<String, String>);
+
+impl eframe::Storage for MemoryStorage {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+    fn set_string(&mut self, key: &str, value: String) {
+        self.0.insert(key.to_string(), value);
+    }
+    fn remove_string(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+    fn flush(&mut self) {}
+}
+
+// ---- Input -----------------------------------------------------------------------
+
+#[test]
+fn typing_decimal_updates_all_other_fields() {
+    let mut h = harness(0, BitWidth::W8, Signedness::Unsigned);
+    enter(&mut h, Radix::Dec, "255");
+
+    let app = h.state();
+    assert_eq!(app.value().raw(), 0xFF);
+    assert_eq!(app.field_text(Radix::Hex), "FF");
+    assert_eq!(app.field_text(Radix::Bin), "1111 1111");
+    assert_eq!(app.field_text(Radix::Oct), "377");
+    assert!(is_toggled(&h, 7));
+    assert!(is_toggled(&h, 0));
+}
+
+#[test]
+fn typing_hex_updates_decimal() {
+    let mut h = harness(0, BitWidth::W16, Signedness::Unsigned);
+    enter(&mut h, Radix::Hex, "0xBEEF");
+    assert_eq!(h.state().field_text(Radix::Dec), "48879");
+    // The field being edited is not reformatted while typing …
+    assert_eq!(h.state().field_text(Radix::Hex), "0xBEEF");
+    // … only when leaving it.
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().field_text(Radix::Hex), "BEEF");
+}
+
+#[test]
+fn typing_binary_with_separators() {
+    let mut h = harness(0, BitWidth::W8, Signedness::Signed);
+    enter(&mut h, Radix::Bin, "1000 0000");
+    assert_eq!(h.state().field_text(Radix::Dec), "-128");
+}
+
+#[test]
+fn negative_decimal_in_signed_mode() {
+    let mut h = harness(0, BitWidth::W32, Signedness::Signed);
+    enter(&mut h, Radix::Dec, "-1");
+    assert_eq!(h.state().field_text(Radix::Hex), "FFFF FFFF");
+}
+
+#[test]
+fn invalid_input_shows_error_and_keeps_value() {
+    let mut h = harness(42, BitWidth::W8, Signedness::Unsigned);
+    enter(&mut h, Radix::Dec, "300");
+
+    assert_eq!(h.state().value().raw(), 42, "value stays unchanged");
+    assert_eq!(h.state().field_text(Radix::Hex), "2A");
+    let error = h.state().field_error(Radix::Dec).expect("error expected");
+    assert_eq!(error, "Value out of range 0 … 255");
+    // The message is visible as well.
+    h.get_by_label_contains("Value out of range 0 … 255");
+}
+
+#[test]
+fn leaving_an_invalid_field_restores_the_value() {
+    let mut h = harness(0x2A, BitWidth::W8, Signedness::Unsigned);
+    enter(&mut h, Radix::Hex, "xyz");
+    assert!(h.state().field_error(Radix::Hex).is_some());
+
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().field_text(Radix::Hex), "2A");
+    assert_eq!(h.state().field_error(Radix::Hex), None);
+    assert!(h.query_by_label_contains("Invalid character").is_none());
+}
+
+#[test]
+fn empty_field_is_not_an_error() {
+    let mut h = harness(5, BitWidth::W8, Signedness::Unsigned);
+    enter(&mut h, Radix::Dec, "");
+    h.key_press(Key::Backspace);
+    h.run();
+    assert_eq!(h.state().field_error(Radix::Dec), None);
+    assert_eq!(h.state().value().raw(), 5);
+}
+
+// ---- Bit matrix ------------------------------------------------------------------
+
+#[test]
+fn clicking_bits_updates_fields() {
+    let mut h = harness(0, BitWidth::W8, Signedness::Unsigned);
+    click(&mut h, "Bit 3");
+    assert_eq!(h.state().field_text(Radix::Dec), "8");
+    assert!(is_toggled(&h, 3));
+
+    click(&mut h, "Bit 3");
+    assert_eq!(h.state().field_text(Radix::Dec), "0");
+    assert!(!is_toggled(&h, 3));
+}
+
+#[test]
+fn bits_above_width_are_disabled() {
+    let mut h = harness(0, BitWidth::W8, Signedness::Unsigned);
+    assert!(!is_disabled(&h, "Bit 7"));
+    assert!(is_disabled(&h, "Bit 8"));
+    assert!(is_disabled(&h, "Bit 63"));
+
+    click(&mut h, "64 Bit");
+    assert!(!is_disabled(&h, "Bit 8"));
+    assert!(!is_disabled(&h, "Bit 63"));
+}
+
+#[test]
+fn highest_bit_of_64_bit_signed_is_minimum() {
+    let mut h = harness(0, BitWidth::W64, Signedness::Signed);
+    click(&mut h, "Bit 63");
+    assert_eq!(h.state().field_text(Radix::Dec), i64::MIN.to_string());
+}
+
+/// All bit cells have the same size, and both rows line up column by column
+/// (bit 63 exactly above bit 31, bit 32 above bit 0, …).
+#[test]
+fn bit_matrix_is_aligned() {
+    let h = harness(0, BitWidth::W64, Signedness::Unsigned);
+    let rect = |bit: u32| h.get_by_label(&format!("Bit {bit}")).rect();
+
+    let reference = rect(0).size();
+    for bit in 0..64 {
+        let r = rect(bit);
+        assert!(
+            (r.width() - reference.x).abs() < 0.01 && (r.height() - reference.y).abs() < 0.01,
+            "bit {bit} has size {:?}, expected {reference:?}",
+            r.size()
+        );
+    }
+    for bit in 0..32 {
+        let (upper, lower) = (rect(bit + 32), rect(bit));
+        assert!(
+            (upper.left() - lower.left()).abs() < 0.01,
+            "bit {} (x={}) is not above bit {bit} (x={})",
+            bit + 32,
+            upper.left(),
+            lower.left()
+        );
+        assert!(upper.top() < lower.top());
+    }
+    // Same distance between equivalent bits of neighbouring bytes.
+    let byte_step = rect(8).left() - rect(0).left();
+    for byte in 1..3 {
+        let step = rect((byte + 1) * 8).left() - rect(byte * 8).left();
+        assert!(
+            (step - byte_step).abs() < 0.01,
+            "byte {byte}: {step} vs {byte_step}"
+        );
+    }
+}
+
+// ---- Settings row ----------------------------------------------------------------
+
+#[test]
+fn switching_to_signed_reinterprets_bits() {
+    let mut h = harness(0xFF, BitWidth::W8, Signedness::Unsigned);
+    assert_eq!(h.state().field_text(Radix::Dec), "255");
+    click(&mut h, "signed");
+    assert_eq!(h.state().field_text(Radix::Dec), "-1");
+    assert_eq!(h.state().field_text(Radix::Hex), "FF");
+}
+
+#[test]
+fn reducing_width_truncates() {
+    let mut h = harness(0x1234, BitWidth::W16, Signedness::Unsigned);
+    click(&mut h, "8 Bit");
+    assert_eq!(h.state().field_text(Radix::Hex), "34");
+    assert_eq!(h.state().value().width(), BitWidth::W8);
+}
+
+// ---- Operations ------------------------------------------------------------------
+
+#[test]
+fn operation_buttons() {
+    let mut h = harness(0, BitWidth::W8, Signedness::Unsigned);
+    click(&mut h, "NOT");
+    assert_eq!(h.state().field_text(Radix::Hex), "FF");
+    click(&mut h, "<< 1");
+    assert_eq!(h.state().field_text(Radix::Hex), "FE");
+    click(&mut h, ">> 1");
+    assert_eq!(h.state().field_text(Radix::Hex), "7F");
+    click(&mut h, "−x");
+    assert_eq!(h.state().field_text(Radix::Hex), "81");
+    click(&mut h, EN.op_clear);
+    assert_eq!(h.state().field_text(Radix::Hex), "00");
+}
+
+#[test]
+fn byte_swap_only_for_multibyte_widths() {
+    let mut h = harness(0x1234, BitWidth::W16, Signedness::Unsigned);
+    click(&mut h, EN.op_swap_bytes);
+    assert_eq!(h.state().field_text(Radix::Hex), "3412");
+
+    click(&mut h, "8 Bit");
+    assert!(is_disabled(&h, EN.op_swap_bytes));
+}
+
+#[test]
+fn info_line_shows_range_and_float() {
+    let h = harness(0x3F80_0000, BitWidth::W32, Signedness::Signed);
+    h.get_by_label("Range: -2147483648 … 2147483647");
+    h.get_by_label("IEEE 754 (f32): 1");
+}
+
+// ---- Language --------------------------------------------------------------------
+
+#[test]
+fn switching_language_translates_the_ui() {
+    let mut h = harness(0, BitWidth::W8, Signedness::Unsigned);
+    h.get_by_label(&EN.radix_label(Radix::Dec));
+
+    open_menu(&mut h, EN.menu_view);
+    click(&mut h, "Deutsch");
+    assert_eq!(h.state().language(), Language::German);
+
+    // Labels, menus, buttons and error messages are now German.
+    h.get_by_label(&DE.radix_label(Radix::Dec));
+    h.get_by_label(DE.menu_help);
+    h.get_by_label(DE.op_clear);
+    assert!(h.query_by_label(&EN.radix_label(Radix::Dec)).is_none());
+    enter(&mut h, Radix::Dec, "300");
+    h.get_by_label_contains("Wert außerhalb des Bereichs 0 … 255");
+
+    open_menu(&mut h, DE.menu_view);
+    click(&mut h, "English");
+    assert_eq!(h.state().language(), Language::English);
+    h.get_by_label(EN.menu_help);
+}
+
+#[test]
+fn german_ui_works_end_to_end() {
+    let mut h = harness_with(app(settings(
+        0,
+        BitWidth::W8,
+        Signedness::Unsigned,
+        Language::German,
+    )));
+    enter(&mut h, Radix::Hex, "G");
+    h.get_by_label_contains("Ungültiges Zeichen 'G' für Hexadezimal");
+    click(&mut h, DE.op_clear);
+}
+
+// ---- Theme -----------------------------------------------------------------------
+
+#[test]
+fn theme_from_settings_is_applied_and_changes_are_tracked() {
+    let mut h = harness(0, BitWidth::W8, Signedness::Unsigned);
+    assert_eq!(
+        h.ctx.options(|o| o.theme_preference),
+        ThemePreference::Light
+    );
+
+    open_menu(&mut h, EN.menu_view);
+    click(&mut h, EN.theme_dark);
+    assert_eq!(h.state().settings().theme, ThemePreference::Dark);
+    assert_eq!(h.ctx.options(|o| o.theme_preference), ThemePreference::Dark);
+
+    // Changes made elsewhere (egui's own theme buttons) are picked up too.
+    h.ctx.set_theme(ThemePreference::System);
+    h.run();
+    assert_eq!(h.state().settings().theme, ThemePreference::System);
+}
+
+// ---- Persistence -----------------------------------------------------------------
+
+#[test]
+fn settings_survive_save_and_load() {
+    let mut h = harness(0, BitWidth::W8, Signedness::Unsigned);
+    click(&mut h, "16 Bit");
+    click(&mut h, "signed");
+    enter(&mut h, Radix::Dec, "-2");
+    open_menu(&mut h, EN.menu_view);
+    click(&mut h, "Deutsch");
+    open_menu(&mut h, DE.menu_view);
+    click(&mut h, DE.theme_dark);
+
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(h.state_mut(), &mut storage);
+
+    let restored = Settings::load(Some(&storage));
+    assert_eq!(
+        restored.value,
+        Value::new(0xFFFE, BitWidth::W16, Signedness::Signed)
+    );
+    assert_eq!(restored.language, Language::German);
+    assert_eq!(restored.theme, ThemePreference::Dark);
+
+    // A fresh app shows the restored state.
+    let h = harness_with(app(restored));
+    assert_eq!(h.state().field_text(Radix::Dec), "-2");
+    h.get_by_label(DE.menu_help);
+}
+
+#[test]
+fn missing_or_corrupt_settings_fall_back_to_defaults() {
+    assert_eq!(Settings::load(None).value, Value::default());
+
+    let mut storage = MemoryStorage::default();
+    eframe::Storage::set_string(&mut storage, "settings", "this is not RON".into());
+    assert_eq!(Settings::load(Some(&storage)).value, Value::default());
+}
+
+// ---- Menu & dialogs --------------------------------------------------------------
+
+#[test]
+fn help_menu_shows_installed_version_and_links() {
+    for lang in Language::ALL {
+        let mut h = harness_with(app(settings(0, BitWidth::W8, Signedness::Unsigned, lang)));
+        let t = lang.texts();
+        open_menu(&mut h, t.menu_help);
+        h.get_by_label(&fill(t.installed_version, &[&CURRENT_VERSION]));
+        h.get_by_label(t.menu_docs);
+        h.get_by_label(t.menu_check_updates);
+        h.get_by_label(t.menu_about);
+    }
+}
+
+#[test]
+fn about_dialog_shows_version_and_credits_original_author() {
+    let mut h = harness(0, BitWidth::W8, Signedness::Unsigned);
+    open_menu(&mut h, EN.menu_help);
+    click(&mut h, EN.menu_about);
+    assert!(h.state().is_about_dialog_open());
+    h.get_by_label(&fill(EN.about_version, &[&CURRENT_VERSION]));
+    h.get_by_label_contains("André Räppel");
+    h.get_by_label("www.raeppel.de");
+
+    click(&mut h, EN.ok);
+    assert!(!h.state().is_about_dialog_open());
+}
+
+/// Opens the update dialog and waits until the (fake) check is done.
+fn run_update_check(result: UpdateResult, expected_text: &str) {
+    let app = app(settings(
+        0,
+        BitWidth::W8,
+        Signedness::Unsigned,
+        Language::English,
+    ))
+    .with_update_checker(move || result.clone());
+    let mut h = harness_with(app);
+    open_menu(&mut h, EN.menu_help);
+    h.get_by_label(EN.menu_check_updates).click();
+
+    // The check runs in a background thread and the spinner keeps requesting
+    // frames, so step manually instead of `run()`.
+    for _ in 0..200 {
+        h.step();
+        if h.query_by_label_contains(expected_text).is_some() {
+            assert!(h.state().is_update_dialog_open());
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("text “{expected_text}” did not appear");
+}
+
+#[test]
+fn update_check_reports_new_version() {
+    run_update_check(
+        Ok(UpdateStatus::Available {
+            latest: "9.9.9".into(),
+            url: "https://example.org".into(),
+        }),
+        "New version 9.9.9 available!",
+    );
+}
+
+#[test]
+fn update_check_reports_up_to_date() {
+    run_update_check(
+        Ok(UpdateStatus::UpToDate {
+            latest: CURRENT_VERSION.into(),
+        }),
+        "latest version",
+    );
+}
+
+#[test]
+fn update_check_reports_errors() {
+    run_update_check(Err(UpdateError::Status(503)), "status 503");
+}

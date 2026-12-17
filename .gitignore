@@ -1,0 +1,7 @@
+/target
+# Local reference material (original program, font archive) – never commit
+/Resourcen/
+# Failed snapshot comparisons from egui_kittest
+*.diff.png
+*.new.png
+*.old.png

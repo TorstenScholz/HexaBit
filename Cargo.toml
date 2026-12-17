@@ -1,0 +1,40 @@
+[package]
+name = "hexbincalc"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Converts between decimal, hexadecimal, binary and octal (signed/unsigned, 8–64 bit)"
+# Used for the documentation link and the update check.
+repository = "https://github.com/OWNER/HexBinCalculator"
+readme = "README.md"
+
+[dependencies]
+# OpenGL renderer (glow) instead of wgpu: smaller binary, far less memory.
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "wayland", "x11", "glow", "persistence"] }
+# Bundled emoji fonts so icons look the same on every system.
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sys-locale = "0.3.2"
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+# Only for winit's default features (e.g. Wayland window decorations on Linux),
+# which would otherwise be missing because of `default-features = false` on eframe.
+winit = "0.30.13"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["eframe", "snapshot", "wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+proptest = "1.12.0"
+
+[[test]]
+name = "screenshots"
+# Generates the README images; needs a GPU or software renderer and
+# therefore only runs on request (see README).
+harness = true
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

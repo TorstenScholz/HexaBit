@@ -1,0 +1,175 @@
+# HexBinCalc
+
+Converts between **decimal, hexadecimal, binary and octal**, either **signed** (two's complement) or **unsigned**, for **8, 16, 32 and 64 bit**.
+Individual bits can be toggled with a click. The user interface is available in **English and German**, and the app runs on **Windows, Linux and macOS**.
+
+![Main window (light)](docs/screenshots/main_light.png)
+
+## Acknowledgements
+
+HexBinCalc is a modern rewrite in Rust, inspired by the Windows program **“HEX-DEZ-BIN” (Umrechnung HEX-DEZ-BIN signed/unsigned, 2008) by André Räppel** ([www.raeppel.de](https://www.raeppel.de)).
+Many thanks for the idea and the original tool! The credit also appears in the app under *Help → About HexBinCalc …*.
+HexBinCalc contains no code or assets of the original program.
+
+## Features
+
+| | |
+|---|---|
+| **Bit width** | 8, 16, 32 or 64 bit |
+| **Sign** | unsigned or signed (two's complement). Switching keeps the bit pattern and only changes its interpretation. |
+| **Input fields** | Decimal, hexadecimal, binary and octal. Every input updates all other fields immediately. |
+| **Bit matrix** | 64 clickable bits, grouped by bytes and nibbles and neatly aligned. Bits above the bit width are greyed out. |
+| **Errors** | Shown directly below the field instead of a popup, e.g. “Value out of range 0 … 255”. Leaving the field restores the last valid value. |
+| **Copy** | Copies any value to the clipboard with a prefix (`0x…`, `0b…`, `0o…`) |
+| **Operations** | NOT, negation (−x), `<< 1`, `>> 1` (arithmetic when signed), swap bytes (endianness), clear |
+| **Extra info** | Value range, number of set bits, IEEE 754 float value (32/64 bit) and ASCII character (8 bit) |
+| **Language** | English or German (*View → Language*). The default follows the operating system language. |
+| **Theme** | Follow system, light or dark (*View → Theme* or the icons at the top right) |
+| **Scaling** | The whole interface scales with the window size and adapts to changes of the display resolution or scaling factor. |
+| **Remembers** | the last value, bit width and sign, the language and the theme |
+| **Help menu** | Link to this documentation, update check and the installed version |
+| **Font** | [Martian Mono](https://github.com/evilmartians/mono) for the number fields and the bit matrix |
+
+### Dark theme, 64 bit
+
+![Main window (dark, 64 bit)](docs/screenshots/main_dark.png)
+
+### German user interface
+
+![German user interface](docs/screenshots/main_de.png)
+
+### Error message for invalid input
+
+![Error message](docs/screenshots/error.png)
+
+### Menus
+
+| View: language and theme | Help: documentation, updates, version |
+|---|---|
+| ![View menu](docs/screenshots/view_menu.png) | ![Help menu](docs/screenshots/menu.png) |
+
+### About dialog
+
+![About dialog with credits](docs/screenshots/about.png)
+
+## Input formats
+
+Spaces and `_` may be used as separators. Upper and lower case are both accepted.
+
+| Field | Examples | Notes |
+|---|---|---|
+| Decimal | `255`, `-1`, `+42`, `1_000_000` | A minus sign is only allowed when *signed*. |
+| Hexadecimal | `FF`, `0xff`, `DEAD BEEF` | Describes the bit pattern directly: `80` at 8 bit signed is −128. |
+| Binary | `1010`, `0b1010_0101`, `1000 0000` | |
+| Octal | `377`, `0o377` | |
+
+Values that do not fit into the selected bit width are rejected, never silently truncated.
+Reducing the bit width, on the other hand, deliberately cuts off the upper bits (e.g. `0x1234` becomes `0x34` at 8 bit).
+
+## Download and installation
+
+Ready-to-use builds for all platforms are on the repository's **Releases** page.
+Unpack the archive and start the program; no installation is needed:
+
+- **Windows:** `hexbincalc.exe`
+- **Linux:** `hexbincalc` (run `chmod +x hexbincalc` first if needed)
+- **macOS:** `hexbincalc` (Apple Silicon: `aarch64-apple-darwin`, Intel: `x86_64-apple-darwin`).
+  Gatekeeper may warn on the first start. In that case, right-click the file in Finder and choose *Open*.
+
+*Help → Check for updates …* tells you whether a newer version has been published.
+
+Settings are stored per user: `%APPDATA%\HexBinCalc\data` on Windows, `~/.local/share/hexbincalc` on Linux and `~/Library/Application Support/HexBinCalc` on macOS.
+
+## Building from source
+
+### Requirements
+
+- [Rust](https://rustup.rs/) **1.95** or newer
+- **Windows:** Visual Studio Build Tools with the “C++ build tools” workload (for the MSVC linker):
+  ```powershell
+  winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+  ```
+- **Linux (Debian/Ubuntu):**
+  ```sh
+  sudo apt-get install libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev
+  ```
+- **macOS:** Xcode Command Line Tools (`xcode-select --install`)
+
+### Build followed by tests
+
+The build scripts first check formatting and lints, then build the release, and **run all tests afterwards**.
+If any step fails, the script stops:
+
+```powershell
+# Windows
+./scripts/build.ps1
+./scripts/build.ps1 -Screenshots   # also regenerate the README screenshots
+```
+
+```sh
+# Linux / macOS
+./scripts/build.sh
+./scripts/build.sh --screenshots
+```
+
+The finished program is in `target/release/`.
+
+You can also run the individual steps directly:
+
+```sh
+cargo run                 # start the app (debug)
+cargo build --release     # optimized build
+cargo test                # all tests
+cargo clippy --all-targets -- -D warnings
+cargo fmt --all
+```
+
+## Tests
+
+| Kind | Location | What is tested |
+|---|---|---|
+| **Unit tests** | `src/convert.rs`, `src/update.rs`, `src/i18n.rs`, `src/scaling.rs` | Value ranges of all bit widths, boundaries and overflow (e.g. 255/256 at 8 bit), two's complement, prefixes and separators, invalid characters, formatting, bit operations, byte swap, IEEE 754, version comparison (numeric, not lexical: `0.10.0` > `0.9.0`), parsing the release response, completeness of both languages with matching placeholders, locale detection, zoom calculation for window sizes and display scaling factors |
+| **Property tests** ([proptest](https://github.com/proptest-rs/proptest)) | `src/convert.rs` | For thousands of random values: format → parse gives back the same value (all number systems, widths and signs). Results agree with Rust's `i8`…`i64`/`u8`…`u64`. NOT, byte swap and negation applied twice cancel out, and arbitrary input never panics. |
+| **UI tests** ([egui_kittest](https://github.com/emilk/egui/tree/main/crates/egui_kittest)) | `tests/ui.rs` | Drive the real interface without a window: typing, clicking bits, switching bit width and sign, errors, operations, **alignment of the bit matrix**, switching languages, applying and tracking the theme, **saving and restoring settings**, help menu with version, about dialog with credits, update dialog (with a simulated response instead of network access) |
+| **Screenshots** | `tests/screenshots.rs` | Generates the images in `docs/screenshots/`. Needs a GPU or software renderer, so it only runs on request: `cargo test --test screenshots -- --ignored` |
+
+In addition, GitHub Actions runs formatting, Clippy, build and tests on Windows, Linux and macOS for every push (`.github/workflows/ci.yml`).
+
+## Publishing a new version
+
+1. Bump the version in `Cargo.toml` (e.g. `0.2.0`).
+2. Commit, then create and push a tag:
+   ```sh
+   git tag v0.2.0
+   git push origin main --tags
+   ```
+3. The workflow `.github/workflows/release.yml` tests and builds the app for Windows, Linux and macOS (Intel and Apple Silicon) and creates a GitHub release.
+   This is exactly the release the app's update check looks for.
+
+The documentation link and the update check use the `repository` field in `Cargo.toml`.
+
+## Project structure
+
+```
+├── src/
+│   ├── main.rs        Program start, window
+│   ├── lib.rs
+│   ├── convert.rs     Core logic (no GUI): parsing, formatting, bit operations
+│   ├── app.rs         User interface (egui)
+│   ├── i18n.rs        English and German texts
+│   ├── fonts.rs       Embedded Martian Mono font
+│   ├── scaling.rs     Scales the UI with window size and display scaling
+│   └── update.rs      Version check via the GitHub releases API
+├── tests/
+│   ├── ui.rs          UI tests
+│   └── screenshots.rs Generates the README screenshots
+├── assets/fonts/      Martian Mono + license (SIL OFL 1.1)
+├── docs/screenshots/
+├── scripts/           build.ps1 / build.sh (build + tests)
+└── .github/workflows/ CI and release
+```
+
+## Licenses
+
+- HexBinCalc: to be decided.
+- Martian Mono: © 2021 The Martian Mono Project Authors, [SIL Open Font License 1.1](assets/fonts/OFL.txt). The embedded file is the *Nerd Font Mono* variant from [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts).
