@@ -123,6 +123,8 @@ pub fn set_constraints(aspect: f32, min_width_px: f32, min_height_px: f32) {
     MIN_HEIGHT.store(min_height_px.to_bits(), Ordering::Relaxed);
 }
 
+/// Reads a constraint (only the Windows window procedure needs it).
+#[cfg(windows)]
 fn load(a: &AtomicU32) -> f32 {
     f32::from_bits(a.load(Ordering::Relaxed))
 }
