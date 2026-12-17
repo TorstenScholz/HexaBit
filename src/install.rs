@@ -458,19 +458,29 @@ mod tests {
 
     #[test]
     fn windows_paths_need_both_app_data_folders() {
-        let home = Path::new(r"C:\Users\alice");
-        assert_eq!(Layout::for_platform(Platform::Windows, home, no_env), None);
+        // Absolute on the system running the test (the layout requires that).
+        let home = if cfg!(windows) {
+            PathBuf::from(r"C:\Users\alice")
+        } else {
+            PathBuf::from("/home/alice")
+        };
+        assert_eq!(Layout::for_platform(Platform::Windows, &home, no_env), None);
+        let (local, roaming) = (home.join("AppData/Local"), home.join("AppData/Roaming"));
         let env = |name: &str| match name {
-            "LOCALAPPDATA" => Some(PathBuf::from(r"C:\Users\alice\AppData\Local")),
-            "APPDATA" => Some(PathBuf::from(r"C:\Users\alice\AppData\Roaming")),
+            "LOCALAPPDATA" => Some(local.clone()),
+            "APPDATA" => Some(roaming.clone()),
             _ => None,
         };
-        let layout = Layout::for_platform(Platform::Windows, home, env).unwrap();
-        assert!(layout.program.ends_with(r"Programs\HexaBit\hexabit.exe"));
-        assert!(
-            layout
-                .entry
-                .ends_with(r"Microsoft\Windows\Start Menu\Programs\HexaBit.lnk")
+        let layout = Layout::for_platform(Platform::Windows, &home, env).unwrap();
+        assert_eq!(
+            layout.program,
+            local.join("Programs").join("HexaBit").join("hexabit.exe")
+        );
+        assert_eq!(
+            layout.entry,
+            roaming
+                .join(r"Microsoft\Windows\Start Menu\Programs")
+                .join("HexaBit.lnk")
         );
         assert_eq!(layout.icon, None);
     }

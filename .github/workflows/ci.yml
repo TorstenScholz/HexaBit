@@ -54,7 +54,7 @@ jobs:
         run: cargo build --release
 
       - name: Tests
-        run: cargo test
+        run: cargo test --no-fail-fast
 
   audit:
     name: Security audit and licenses
