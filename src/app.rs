@@ -1,5 +1,6 @@
 //! User interface (egui).
 
+use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 
 use eframe::egui::{
@@ -10,10 +11,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::convert::{BitWidth, ParseError, Radix, Signedness, Value, range};
 use crate::i18n::{self, Language, Texts, fill};
+use crate::install::{self, Removal};
 use crate::update::{self, UpdateError, UpdateResult, UpdateStatus};
-use crate::{fonts, scaling};
+use crate::{fonts, scaling, window_aspect};
 
-pub const APP_NAME: &str = "HexBinCalc";
+pub const APP_NAME: &str = "HexaBit";
 const STORAGE_KEY: &str = "settings";
 
 // Bit matrix geometry (logical points). All groups get exactly the same size
@@ -83,6 +85,8 @@ struct Field {
 #[derive(Debug, Default)]
 struct WindowFit {
     fitted_once: bool,
+    /// Minimum window size last sent to eframe (physical pixels).
+    min_size_px: Vec2,
     last_size: Vec2,
     last_change: f64,
 }
@@ -93,7 +97,7 @@ enum UpdateState {
     Done(UpdateResult),
 }
 
-pub struct HexBinApp {
+pub struct HexaBitApp {
     settings: Settings,
     fields: [Field; 4],
     /// The stored theme is pushed to egui once, afterwards egui is the source of truth.
@@ -110,18 +114,32 @@ pub struct HexBinApp {
     show_update: bool,
     update_state: UpdateState,
     update_checker: UpdateChecker,
+    /// Menu entry handling: target paths and the executable to copy.
+    installer: Option<(install::Layout, PathBuf)>,
+    install_dialog: Option<InstallDialog>,
 }
 
-impl Default for HexBinApp {
+/// Result of adding to / removing from the application menu.
+struct InstallDialog {
+    message: String,
+    detail: Option<String>,
+    error: bool,
+}
+
+impl Default for HexaBitApp {
     fn default() -> Self {
         Self::from_settings(Settings::default())
     }
 }
 
-impl HexBinApp {
+impl HexaBitApp {
     /// Creates the app and restores the settings of the last session.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        Self::from_settings(Settings::load(cc.storage))
+        let app = Self::from_settings(Settings::load(cc.storage));
+        match (install::Layout::current(), std::env::current_exe()) {
+            (Some(layout), Ok(exe)) => app.with_installer(layout, exe),
+            _ => app,
+        }
     }
 
     pub fn from_settings(settings: Settings) -> Self {
@@ -138,6 +156,8 @@ impl HexBinApp {
             show_update: false,
             update_state: UpdateState::Idle,
             update_checker: Arc::new(update::check_for_updates),
+            installer: None,
+            install_dialog: None,
         };
         app.refresh_fields(None);
         app
@@ -150,6 +170,17 @@ impl HexBinApp {
     ) -> Self {
         self.update_checker = Arc::new(checker);
         self
+    }
+
+    /// Enables the "Add to start menu" entry: `layout` says where the program
+    /// and its menu entry go, `program` is the executable to copy.
+    pub fn with_installer(mut self, layout: install::Layout, program: PathBuf) -> Self {
+        self.installer = Some((layout, program));
+        self
+    }
+
+    pub fn is_install_dialog_open(&self) -> bool {
+        self.install_dialog.is_some()
     }
 
     /// Window size needed to show the content with [`CONTENT_MARGIN`] on all
@@ -287,6 +318,19 @@ impl HexBinApp {
             )
         });
         let fit = &mut self.window_fit;
+
+        // Never smaller than the content at zoom 1, and keep the aspect
+        // ratio while dragging (live on Windows, see `window_aspect`).
+        let native = ctx.native_pixels_per_point().unwrap_or(1.0);
+        let min_px = design * native;
+        window_aspect::set_constraints(design.x / design.y, min_px.x, min_px.y);
+        if (min_px - fit.min_size_px).abs().max_elem() > 0.5 {
+            // `MinInnerSize` is converted with the current pixels per point.
+            let min_points = min_px / ctx.pixels_per_point();
+            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(min_points));
+            fit.min_size_px = min_px;
+        }
+
         if (size - fit.last_size).length() > 0.5 {
             fit.last_size = size;
             fit.last_change = now;
@@ -369,12 +413,31 @@ impl HexBinApp {
 
         self.about_dialog(&ctx);
         self.update_dialog(&ctx);
+        self.install_dialog(&ctx);
     }
 
     fn menu_bar(&mut self, ui: &mut Ui) {
         let t = self.t();
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button(t.menu_file, |ui| {
+                if let Some((layout, _)) = &self.installer {
+                    let place = t.place(layout.platform);
+                    if layout.is_installed() {
+                        if ui.button(fill(t.menu_remove_from, &[&place])).clicked() {
+                            self.remove_from_app_menu();
+                        }
+                    } else {
+                        let hint = fill(t.menu_add_hint, &[&layout.program.display(), &place]);
+                        if ui
+                            .button(fill(t.menu_add_to, &[&place]))
+                            .on_hover_text(hint)
+                            .clicked()
+                        {
+                            self.add_to_app_menu();
+                        }
+                    }
+                    ui.separator();
+                }
                 if ui.button(t.menu_quit).clicked() {
                     ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                 }
@@ -405,8 +468,8 @@ impl HexBinApp {
             });
 
             ui.menu_button(t.menu_help, |ui| {
-                if ui.button(t.menu_docs).clicked() {
-                    ui.ctx().open_url(OpenUrl::new_tab(update::readme_url()));
+                if ui.button(t.menu_github).clicked() {
+                    ui.ctx().open_url(OpenUrl::new_tab(update::REPOSITORY_URL));
                 }
                 if ui.button(t.menu_check_updates).clicked() {
                     let ctx = ui.ctx().clone();
@@ -416,8 +479,6 @@ impl HexBinApp {
                 if ui.button(t.menu_about).clicked() {
                     self.show_about = true;
                 }
-                ui.separator();
-                ui.weak(fill(t.installed_version, &[&update::CURRENT_VERSION]));
             });
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -713,6 +774,77 @@ impl HexBinApp {
         });
     }
 
+    fn add_to_app_menu(&mut self) {
+        let Some((layout, program)) = &self.installer else {
+            return;
+        };
+        let t = self.t();
+        let place = t.place(layout.platform);
+        self.install_dialog = Some(match install::add(layout, program) {
+            Ok(()) => InstallDialog {
+                message: fill(t.install_added, &[&place]),
+                detail: Some(fill(t.install_location, &[&layout.program.display()])),
+                error: false,
+            },
+            Err(e) => InstallDialog {
+                message: fill(t.install_add_failed, &[&place, &e]),
+                detail: None,
+                error: true,
+            },
+        });
+    }
+
+    fn remove_from_app_menu(&mut self) {
+        let Some((layout, program)) = &self.installer else {
+            return;
+        };
+        let t = self.t();
+        let place = t.place(layout.platform);
+        let running = std::env::current_exe().unwrap_or_else(|_| program.clone());
+        let (message, error) = match install::remove(layout, &running) {
+            Ok(Removal::Done) => (fill(t.install_removed, &[&place]), false),
+            Ok(Removal::ProgramDeletedOnExit) => {
+                (fill(t.install_removed_on_exit, &[&place]), false)
+            }
+            Err(e) => (fill(t.install_remove_failed, &[&place, &e]), true),
+        };
+        self.install_dialog = Some(InstallDialog {
+            message,
+            detail: None,
+            error,
+        });
+    }
+
+    fn install_dialog(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = &self.install_dialog else {
+            return;
+        };
+        let t = self.t();
+        let modal = Modal::new(Id::unique("install")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.heading(APP_NAME);
+            ui.add_space(4.0);
+            if dialog.error {
+                ui.colored_label(ui.visuals().error_fg_color, &dialog.message);
+            } else {
+                ui.label(&dialog.message);
+            }
+            if let Some(detail) = &dialog.detail {
+                ui.add_space(4.0);
+                ui.weak(detail);
+            }
+            ui.add_space(8.0);
+            ui.vertical_centered(|ui| {
+                if ui.button(t.ok).clicked() {
+                    ui.close();
+                }
+            });
+        });
+        if modal.should_close() {
+            self.install_dialog = None;
+        }
+    }
+
     fn about_dialog(&mut self, ctx: &egui::Context) {
         if !self.show_about {
             return;
@@ -803,8 +935,11 @@ impl HexBinApp {
     }
 }
 
-impl eframe::App for HexBinApp {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+impl eframe::App for HexaBitApp {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        if self.auto_scale {
+            window_aspect::install(frame);
+        }
         self.show(ui);
     }
 
@@ -813,7 +948,7 @@ impl eframe::App for HexBinApp {
     }
 }
 
-/// Default window size and minimum size (half the design size).
+/// Initial window size and minimum size (refined once the content is measured).
 pub fn window_sizes() -> (Vec2, Vec2) {
-    (scaling::BASE_SIZE, scaling::BASE_SIZE * 0.5)
+    (scaling::BASE_SIZE, scaling::BASE_SIZE)
 }

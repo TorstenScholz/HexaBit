@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Builds HexBinCalc and runs all checks and tests afterwards.
+# Builds HexaBit and runs all checks and tests afterwards.
 # Usage: ./scripts/build.sh [--screenshots]
 set -eu
 cd "$(dirname "$0")/.."

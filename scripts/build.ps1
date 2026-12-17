@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds HexBinCalc and runs all checks and tests afterwards.
+    Builds HexaBit and runs all checks and tests afterwards.
 .PARAMETER Screenshots
     Also regenerates the README screenshots in docs/screenshots.
 .EXAMPLE

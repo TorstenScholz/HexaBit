@@ -6,10 +6,10 @@ use std::collections::HashMap;
 use eframe::egui::{Key, Modifiers, ThemePreference};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use hexbincalc::app::{CELL_GAP, CONTENT_MARGIN, HexBinApp, Settings};
-use hexbincalc::convert::{BitWidth, Radix, Signedness, Value};
-use hexbincalc::i18n::{DE, EN, Language, Texts, fill};
-use hexbincalc::update::{CURRENT_VERSION, UpdateError, UpdateResult, UpdateStatus};
+use hexabit::app::{CELL_GAP, CONTENT_MARGIN, HexaBitApp, Settings};
+use hexabit::convert::{BitWidth, Radix, Signedness, Value};
+use hexabit::i18n::{DE, EN, Language, Texts, fill};
+use hexabit::update::{CURRENT_VERSION, UpdateError, UpdateResult, UpdateStatus};
 
 // ---- Helpers ---------------------------------------------------------------------
 
@@ -22,15 +22,15 @@ fn settings(raw: u64, width: BitWidth, signedness: Signedness, language: Languag
     }
 }
 
-fn app(settings: Settings) -> HexBinApp {
+fn app(settings: Settings) -> HexaBitApp {
     // Tests must never go online – the update check is replaced.
     // Auto-scaling is off so the layout does not depend on the harness size.
-    HexBinApp::from_settings(settings)
+    HexaBitApp::from_settings(settings)
         .with_update_checker(|| Err(UpdateError::Connection("offline (test)".into())))
         .with_auto_scale(false)
 }
 
-fn harness_with(app: HexBinApp) -> Harness<'static, HexBinApp> {
+fn harness_with(app: HexaBitApp) -> Harness<'static, HexaBitApp> {
     let mut h = Harness::builder()
         .with_size([1000.0, 700.0])
         .build_eframe(move |_cc| app);
@@ -39,16 +39,16 @@ fn harness_with(app: HexBinApp) -> Harness<'static, HexBinApp> {
 }
 
 /// English UI with the given value.
-fn harness(raw: u64, width: BitWidth, signedness: Signedness) -> Harness<'static, HexBinApp> {
+fn harness(raw: u64, width: BitWidth, signedness: Signedness) -> Harness<'static, HexaBitApp> {
     harness_with(app(settings(raw, width, signedness, Language::English)))
 }
 
-fn t(h: &Harness<'_, HexBinApp>) -> &'static Texts {
+fn t(h: &Harness<'_, HexaBitApp>) -> &'static Texts {
     h.state().language().texts()
 }
 
 /// Clicks into an input field, selects everything and types the new text.
-fn enter(h: &mut Harness<'_, HexBinApp>, radix: Radix, text: &str) {
+fn enter(h: &mut Harness<'_, HexaBitApp>, radix: Radix, text: &str) {
     let label = t(h).radix_label(radix);
     h.get_by_label(&label).click();
     h.run();
@@ -58,23 +58,23 @@ fn enter(h: &mut Harness<'_, HexBinApp>, radix: Radix, text: &str) {
     h.run();
 }
 
-fn click(h: &mut Harness<'_, HexBinApp>, label: &str) {
+fn click(h: &mut Harness<'_, HexaBitApp>, label: &str) {
     h.get_by_label(label).click();
     h.run();
 }
 
-fn open_menu(h: &mut Harness<'_, HexBinApp>, menu: &str) {
+fn open_menu(h: &mut Harness<'_, HexaBitApp>, menu: &str) {
     click(h, menu);
 }
 
-fn is_toggled(h: &Harness<'_, HexBinApp>, bit: u32) -> bool {
+fn is_toggled(h: &Harness<'_, HexaBitApp>, bit: u32) -> bool {
     h.get_by_label(&format!("Bit {bit}"))
         .accesskit_node()
         .toggled()
         .is_some_and(|t| t == eframe::egui::accesskit::Toggled::True)
 }
 
-fn is_disabled(h: &Harness<'_, HexBinApp>, label: &str) -> bool {
+fn is_disabled(h: &Harness<'_, HexaBitApp>, label: &str) -> bool {
     h.get_by_label(label).accesskit_node().is_disabled()
 }
 
@@ -497,17 +497,21 @@ fn missing_or_corrupt_settings_fall_back_to_defaults() {
 // ---- Menu & dialogs --------------------------------------------------------------
 
 #[test]
-fn help_menu_shows_installed_version_and_links() {
+fn help_menu_shows_links_without_version_entry() {
     for lang in Language::ALL {
         let mut h = harness_with(app(settings(0, BitWidth::W8, Signedness::Unsigned, lang)));
         let t = lang.texts();
         open_menu(&mut h, t.menu_help);
-        h.get_by_label(&fill(t.installed_version, &[&CURRENT_VERSION]));
-        h.get_by_label(t.menu_docs);
+        assert!(
+            h.query_by_label(&fill(t.installed_version, &[&CURRENT_VERSION]))
+                .is_none(),
+            "the version is shown in the menu bar, not in the help menu"
+        );
+        h.get_by_label(t.menu_github);
         h.get_by_label(t.menu_check_updates);
         h.get_by_label(t.menu_about);
         // plain text entries, no icons
-        for text in [t.menu_docs, t.menu_check_updates, t.menu_about] {
+        for text in [t.menu_github, t.menu_check_updates, t.menu_about] {
             assert!(
                 text.chars()
                     .all(|c| c.is_alphanumeric() || " ()…-.".contains(c) || c.is_whitespace()),
@@ -583,4 +587,57 @@ fn update_check_reports_up_to_date() {
 #[test]
 fn update_check_reports_errors() {
     run_update_check(Err(UpdateError::Status(503)), "status 503");
+}
+
+// ---- Application menu entry -----------------------------------------------------
+
+#[test]
+fn file_menu_adds_to_and_removes_from_the_application_menu() {
+    use hexabit::install::{Layout, Platform};
+
+    // Linux layout inside a scratch directory: plain files, works on every OS.
+    let home = std::env::temp_dir().join(format!("hexabit-ui-install-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let download = home.join("Downloads").join("hexabit");
+    std::fs::create_dir_all(download.parent().unwrap()).unwrap();
+    std::fs::write(&download, b"program").unwrap();
+    let layout = Layout::for_platform(Platform::Linux, &home, |_| None).unwrap();
+
+    for lang in Language::ALL {
+        let t = lang.texts();
+        let place = t.place(Platform::Linux);
+        let app = app(settings(0, BitWidth::W8, Signedness::Unsigned, lang))
+            .with_installer(layout.clone(), download.clone());
+        let mut h = harness_with(app);
+
+        open_menu(&mut h, t.menu_file);
+        click(&mut h, &fill(t.menu_add_to, &[&place]));
+        assert!(h.state().is_install_dialog_open());
+        h.get_by_label(&fill(t.install_added, &[&place]));
+        assert!(layout.is_installed());
+        assert_eq!(std::fs::read(&layout.program).unwrap(), b"program");
+        click(&mut h, t.ok);
+        assert!(!h.state().is_install_dialog_open());
+
+        // now the menu offers removal instead
+        open_menu(&mut h, t.menu_file);
+        assert!(h.query_by_label(&fill(t.menu_add_to, &[&place])).is_none());
+        click(&mut h, &fill(t.menu_remove_from, &[&place]));
+        h.get_by_label(&fill(t.install_removed, &[&place]));
+        assert!(!layout.is_installed());
+        assert!(!layout.program.exists());
+        assert!(download.exists(), "the downloaded file stays");
+    }
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn file_menu_has_no_entry_without_installer() {
+    let mut h = harness(0, BitWidth::W8, Signedness::Unsigned);
+    open_menu(&mut h, EN.menu_file);
+    assert!(
+        h.query_by_label(&fill(EN.menu_add_to, &[&EN.place_windows]))
+            .is_none()
+    );
+    h.get_by_label(EN.menu_quit);
 }

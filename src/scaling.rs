@@ -32,13 +32,14 @@ pub fn zoom_for(physical_size: Vec2, native_pixels_per_point: f32, design: Vec2)
 }
 
 /// Window size (logical points) to use at start: the size saved in the last
-/// session if it is plausible – at least half the design size, at most the
-/// monitor – otherwise the design size itself.
+/// session if it is plausible – at least the design size (the window may not
+/// be smaller than the content), at most the monitor – otherwise the design
+/// size itself.
 pub fn startup_window_size(saved: Option<Vec2>, design: Vec2, monitor: Option<Vec2>) -> Vec2 {
     let Some(saved) = saved.filter(|s| s.is_finite()) else {
         return design;
     };
-    let mut size = saved.max(design * 0.5);
+    let mut size = saved.max(design);
     if let Some(monitor) = monitor.filter(|m| m.is_finite() && m.min_elem() > 0.0) {
         size = size.min(monitor);
     }
@@ -100,10 +101,10 @@ mod tests {
         // saved size is restored
         let saved = vec2(1350.0, 600.0);
         assert_eq!(startup_window_size(Some(saved), design, monitor), saved);
-        // too small → at least half the design size
+        // too small → at least the content size
         assert_eq!(
             startup_window_size(Some(vec2(10.0, 10.0)), design, monitor),
-            design * 0.5
+            design
         );
         // larger than the monitor (e.g. monitor changed) → limited
         assert_eq!(

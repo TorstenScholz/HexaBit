@@ -1,11 +1,11 @@
 [package]
-name = "hexbincalc"
-version = "1.0.0"
+name = "hexabit"
+version = "1.0.1"
 edition = "2024"
 rust-version = "1.95"
 description = "Converts between decimal, hexadecimal, binary and octal (signed/unsigned, 8–64 bit)"
 # Used for the documentation link and the update check.
-repository = "https://github.com/OWNER/HexBinCalculator"
+repository = "https://github.com/OWNER/HexaBit"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 
@@ -14,6 +14,7 @@ license = "GPL-3.0-or-later"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "wayland", "x11", "glow", "persistence"] }
 # Bundled emoji fonts so icons look the same on every system.
 egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
+raw-window-handle = "0.6"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -25,8 +26,10 @@ winit = "0.30.13"
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["eframe", "snapshot", "wgpu"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["ico", "png"] }
 proptest = "1.12.0"
+# Renders the app icon from its SVG source (see tests/icons.rs).
+resvg = { version = "0.51", default-features = false }
 
 [[test]]
 name = "screenshots"
@@ -39,3 +42,10 @@ opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
+
+[target."cfg(windows)".dependencies]
+mslnk = "0.1.8"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target."cfg(windows)".build-dependencies]
+winresource = "0.1.34"

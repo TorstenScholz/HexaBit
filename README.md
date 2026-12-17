@@ -1,4 +1,6 @@
-# HexBinCalc
+<img src="assets/icon/hexabit-256.png" alt="HexaBit icon" width="96" align="right">
+
+# HexaBit
 
 Converts between **decimal, hexadecimal, binary and octal**, either **signed** (two's complement) or **unsigned**, for **8, 16, 32 and 64 bit**.
 Individual bits can be toggled with a click. The user interface is available in **English and German**, and the app runs on **Windows, Linux and macOS**.
@@ -7,9 +9,9 @@ Individual bits can be toggled with a click. The user interface is available in 
 
 ## Acknowledgements
 
-HexBinCalc is a modern reinterpretation of **“HEX-DEZ-BIN” (2008) by André Räppel**, a small Windows tool for converting between hexadecimal, decimal and binary, signed and unsigned.
+HexaBit is a modern reinterpretation of **“HEX-DEZ-BIN” (2008) by André Räppel**, a small Windows tool for converting between hexadecimal, decimal and binary, signed and unsigned.
 It has been rebuilt from the ground up in Rust. With sincere thanks for the idea and the original!
-The same credit appears in the app under *Help → About HexBinCalc …*. HexBinCalc contains no code or assets of the original program.
+The same credit appears in the app under *Help → About HexaBit*. HexaBit contains no code or assets of the original program.
 
 ## Features
 
@@ -26,9 +28,10 @@ The same credit appears in the app under *Help → About HexBinCalc …*. HexBin
 | **Language** | English or German (*View → Language*). The default follows the operating system language. |
 | **Theme** | Follow system, light or dark – via the toggle at the far right of the menu bar (💻 → ☀ → 🌙) or *View → Theme* |
 | **Window** | The first start opens the window exactly as large as the content, with the same margin on all sides. Afterwards the app remembers the last window size. |
-| **Scaling** | The whole interface scales with the window size and adapts to changes of the display resolution or scaling factor. After resizing, the window snaps to the content's aspect ratio, so the margins stay even. |
+| **Scaling** | The whole interface scales with the window size and adapts to changes of the display resolution or scaling factor. Resizing keeps the aspect ratio, so the margins stay even: on Windows live while dragging, on Linux and macOS the window snaps to it after resizing. The window cannot be made smaller than its content. |
 | **Remembers** | the last value, bit width and sign, the language, the theme and the window size |
-| **Help menu** | Link to this documentation, update check and the installed version |
+| **Start menu** | *File → Add to Start menu* (Linux: application menu, macOS: Applications folder) keeps the app permanently – see [Try it first, keep it later](#try-it-first-keep-it-later) |
+| **Help menu** | Link to the project on GitHub, update check and about dialog; the installed version is shown at the right of the menu bar |
 | **Fonts** | [Inter Tight](https://github.com/rsms/inter-tight) Regular for the interface, [Martian Mono](https://github.com/evilmartians/mono) for the number fields and the bit matrix |
 
 ### Dark theme, 64 bit
@@ -45,9 +48,9 @@ The same credit appears in the app under *Help → About HexBinCalc …*. HexBin
 
 ### Menus
 
-| View: language and theme | Help: documentation, updates, version |
-|---|---|
-| ![View menu](docs/screenshots/view_menu.png) | ![Help menu](docs/screenshots/menu.png) |
+| File: add to the Start menu | View: language and theme | Help: GitHub, updates, about |
+|---|---|---|
+| ![File menu](docs/screenshots/file_menu.png) | ![View menu](docs/screenshots/view_menu.png) | ![Help menu](docs/screenshots/menu.png) |
 
 ### About dialog
 
@@ -70,16 +73,36 @@ Reducing the bit width, on the other hand, deliberately cuts off the upper bits 
 ## Download and installation
 
 Ready-to-use builds for all platforms are on the repository's **Releases** page.
-Unpack the archive and start the program; no installation is needed:
+Unpack the archive and start the program; no installation is needed
+(you can still [add it to the Start menu](#try-it-first-keep-it-later) later):
 
-- **Windows:** `hexbincalc.exe`
-- **Linux:** `hexbincalc` (run `chmod +x hexbincalc` first if needed)
-- **macOS:** `hexbincalc` (Apple Silicon: `aarch64-apple-darwin`, Intel: `x86_64-apple-darwin`).
+- **Windows:** `hexabit.exe`
+- **Linux:** `hexabit` (run `chmod +x hexabit` first if needed)
+- **macOS:** `hexabit` (Apple Silicon: `aarch64-apple-darwin`, Intel: `x86_64-apple-darwin`).
   Gatekeeper may warn on the first start. In that case, right-click the file in Finder and choose *Open*.
 
-*Help → Check for updates …* tells you whether a newer version has been published.
+### Try it first, keep it later
 
-Settings are stored per user: `%APPDATA%\HexBinCalc\data` on Windows, `~/.local/share/hexbincalc` on Linux and `~/Library/Application Support/HexBinCalc` on macOS.
+There is no installer. Just download HexaBit and start it straight from the download folder to try it out –
+nothing is installed and nothing is changed on your system (apart from the settings, see below).
+
+If you like it and want to keep it, choose **File → Add to Start menu**. HexaBit then copies itself to a
+permanent place in your user account and creates a menu entry – no administrator rights needed.
+Afterwards you can start it from the menu like any other app, and the downloaded file can be deleted.
+
+| System | Menu entry | Program copy |
+|---|---|---|
+| Windows | *File → Add to Start menu* | `%LOCALAPPDATA%\Programs\HexaBit\hexabit.exe`, shortcut in the Start menu |
+| Linux | *File → Add to application menu* | `~/.local/bin/hexabit`, plus `~/.local/share/applications/hexabit.desktop` and the icon |
+| macOS | *File → Add to Applications folder* | the app bundle `~/Applications/HexaBit.app` (shows up in Launchpad) |
+
+The same menu then offers **Remove from Start menu**, which deletes the menu entry and the program copy again.
+If you remove it from the copy that is currently running, Windows deletes the program file as soon as you close HexaBit.
+To update a kept copy, start the new version from the download, remove the old entry and add it again.
+
+*Help → Check for updates* tells you whether a newer version has been published.
+
+Settings are stored per user (settings of the former name *HexBinCalc* are taken over automatically): `%APPDATA%\HexaBit\data` on Windows, `~/.local/share/hexabit` on Linux and `~/Library/Application Support/HexaBit` on macOS.
 
 ## Building from source
 
@@ -129,9 +152,10 @@ cargo fmt --all
 
 | Kind | Location | What is tested |
 |---|---|---|
-| **Unit tests** | `src/convert.rs`, `src/update.rs`, `src/i18n.rs`, `src/scaling.rs` | Value ranges of all bit widths, boundaries and overflow (e.g. 255/256 at 8 bit), two's complement, prefixes and separators, invalid characters, formatting, bit operations, byte swap, IEEE 754, version comparison (numeric, not lexical: `0.10.0` > `0.9.0`), parsing the release response, completeness of both languages with matching placeholders, locale detection, zoom calculation for window sizes and display scaling factors |
+| **Unit tests** | `src/convert.rs`, `src/update.rs`, `src/i18n.rs`, `src/scaling.rs`, `src/window_aspect.rs`, `src/install.rs` | Value ranges of all bit widths, boundaries and overflow (e.g. 255/256 at 8 bit), two's complement, prefixes and separators, invalid characters, formatting, bit operations, byte swap, IEEE 754, version comparison (numeric, not lexical: `0.10.0` > `0.9.0`), parsing the release response, completeness of both languages with matching placeholders, locale detection, zoom calculation for window sizes and display scaling factors, keeping the aspect ratio and minimum size while resizing (all borders and corners), menu entry paths per system, Linux `.desktop` and macOS bundle files, adding and removing (also from the installed copy itself) |
 | **Property tests** ([proptest](https://github.com/proptest-rs/proptest)) | `src/convert.rs` | For thousands of random values: format → parse gives back the same value (all number systems, widths and signs). Results agree with Rust's `i8`…`i64`/`u8`…`u64`. NOT, byte swap and negation applied twice cancel out, and arbitrary input never panics. |
-| **UI tests** ([egui_kittest](https://github.com/emilk/egui/tree/main/crates/egui_kittest)) | `tests/ui.rs` | Drive the real interface without a window: typing, clicking bits, switching bit width and sign, errors, operations, **alignment of the bit matrix**, switching languages, applying and tracking the theme, **saving and restoring settings**, help menu with version, about dialog with credits, update dialog (with a simulated response instead of network access) |
+| **UI tests** ([egui_kittest](https://github.com/emilk/egui/tree/main/crates/egui_kittest)) | `tests/ui.rs` | Drive the real interface without a window: typing, clicking bits, switching bit width and sign, errors, operations, **alignment of the bit matrix**, switching languages, applying and tracking the theme, **saving and restoring settings**, adding to and removing from the Start menu, help menu, about dialog with credits, update dialog (with a simulated response instead of network access) |
+| **Icon** | `tests/icons.rs` | Checks the window icon (PNG) and the Windows icon (all ICO sizes). After changing `assets/icon/hexabit.svg`, regenerate the files with `cargo test --test icons -- --ignored` |
 | **Screenshots** | `tests/screenshots.rs` | Generates the images in `docs/screenshots/`. Needs a GPU or software renderer, so it only runs on request: `cargo test --test screenshots -- --ignored` |
 
 In addition, GitHub Actions runs formatting, Clippy, build and tests on Windows, Linux and macOS for every push (`.github/workflows/ci.yml`).
@@ -147,7 +171,7 @@ In addition, GitHub Actions runs formatting, Clippy, build and tests on Windows,
 3. The workflow `.github/workflows/release.yml` tests and builds the app for Windows, Linux and macOS (Intel and Apple Silicon) and creates a GitHub release.
    This is exactly the release the app's update check looks for.
 
-The documentation link and the update check use the `repository` field in `Cargo.toml`.
+The GitHub link and the update check use the `repository` field in `Cargo.toml`.
 
 ## Project structure
 
@@ -160,11 +184,16 @@ The documentation link and the update check use the `repository` field in `Cargo
 │   ├── i18n.rs        English and German texts
 │   ├── fonts.rs       Embedded fonts (Inter Tight, Martian Mono)
 │   ├── scaling.rs     Scales the UI with window size and display scaling
+│   ├── window_aspect.rs Keeps the aspect ratio while resizing (native on Windows)
+│   ├── install.rs     Adds the app to / removes it from the Start menu (all systems)
 │   └── update.rs      Version check via the GitHub releases API
 ├── tests/
 │   ├── ui.rs          UI tests
+│   ├── icons.rs       Checks the icon files and regenerates them from the SVG
 │   └── screenshots.rs Generates the README screenshots
 ├── assets/fonts/      Inter Tight, Martian Mono + their licenses (SIL OFL 1.1)
+├── assets/icon/       App icon: SVG source, PNG and Windows ICO
+├── build.rs           Embeds the icon into the Windows executable
 ├── docs/screenshots/
 ├── scripts/           build.ps1 / build.sh (build + tests)
 └── .github/workflows/ CI and release
@@ -172,7 +201,7 @@ The documentation link and the update check use the `repository` field in `Cargo
 
 ## License
 
-HexBinCalc is free software: you can redistribute it and/or modify it under the terms of the
+HexaBit is free software: you can redistribute it and/or modify it under the terms of the
 **GNU General Public License** as published by the Free Software Foundation, either **version 3** of the License, or (at your option) any later version.
 See [LICENSE](LICENSE) for the full text.
 

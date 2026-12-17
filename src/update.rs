@@ -135,10 +135,7 @@ pub fn check_for_updates() -> UpdateResult {
     let api = format!("https://api.github.com/repos/{owner}/{repo}/releases/latest");
     let mut response = agent
         .get(&api)
-        .header(
-            "User-Agent",
-            concat!("HexBinCalc/", env!("CARGO_PKG_VERSION")),
-        )
+        .header("User-Agent", concat!("HexaBit/", env!("CARGO_PKG_VERSION")))
         .header("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| UpdateError::Connection(e.to_string()))?;
@@ -190,12 +187,12 @@ mod tests {
     #[test]
     fn github_url_parsing() {
         assert_eq!(
-            github_owner_repo("https://github.com/alice/hexbincalc"),
-            Some(("alice".into(), "hexbincalc".into()))
+            github_owner_repo("https://github.com/alice/hexabit"),
+            Some(("alice".into(), "hexabit".into()))
         );
         assert_eq!(
-            github_owner_repo("https://github.com/alice/hexbincalc.git/"),
-            Some(("alice".into(), "hexbincalc".into()))
+            github_owner_repo("https://github.com/alice/hexabit.git/"),
+            Some(("alice".into(), "hexabit".into()))
         );
         assert_eq!(github_owner_repo("https://github.com/alice"), None);
         assert_eq!(github_owner_repo("https://gitlab.com/alice/x"), None);

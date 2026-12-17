@@ -86,7 +86,12 @@ texts! {
     menu_file, menu_quit, menu_view, menu_help,
     menu_language, menu_theme, theme_system, theme_light, theme_dark,
     theme_toggle, theme_toggle_hint,
-    menu_docs, menu_check_updates, menu_about, installed_version,
+    menu_github, menu_check_updates, menu_about, installed_version,
+    // application menu entry (start menu / applications)
+    menu_add_to, menu_add_hint, menu_remove_from,
+    place_windows, place_linux, place_macos,
+    install_added, install_location, install_removed, install_removed_on_exit,
+    install_add_failed, install_remove_failed,
     // main window
     bit_width, signedness, unsigned, signed,
     dec, hex, bin, oct,
@@ -109,6 +114,16 @@ texts! {
 }
 
 impl Texts {
+    /// Name of the application menu of `platform`, e.g. "Start menu".
+    pub fn place(&self, platform: crate::install::Platform) -> &'static str {
+        use crate::install::Platform;
+        match platform {
+            Platform::Windows => self.place_windows,
+            Platform::Linux => self.place_linux,
+            Platform::MacOs => self.place_macos,
+        }
+    }
+
     pub fn radix(&self, radix: Radix) -> &'static str {
         match radix {
             Radix::Dec => self.dec,
@@ -131,15 +146,27 @@ pub static EN: Texts = Texts {
     menu_help: "Help",
     menu_language: "Language",
     menu_theme: "Theme",
-    theme_system: "Follow system",
+    theme_system: "System",
     theme_light: "Light",
     theme_dark: "Dark",
     theme_toggle: "Switch theme",
     theme_toggle_hint: "Theme: {0} – click to switch",
-    menu_docs: "Documentation (README)",
-    menu_check_updates: "Check for updates …",
-    menu_about: "About HexBinCalc …",
+    menu_github: "On GitHub",
+    menu_check_updates: "Check for updates",
+    menu_about: "About HexaBit",
     installed_version: "Installed version: {0}",
+    menu_add_to: "Add to {0}",
+    menu_add_hint: "Copies the program to {0} and adds it to the {1}",
+    menu_remove_from: "Remove from {0}",
+    place_windows: "Start menu",
+    place_linux: "application menu",
+    place_macos: "Applications folder",
+    install_added: "HexaBit has been added to the {0}. From now on you can start it from there – the downloaded file is no longer needed.",
+    install_location: "Program location: {0}",
+    install_removed: "HexaBit has been removed from the {0}.",
+    install_removed_on_exit: "HexaBit has been removed from the {0}. The program file will be deleted when you close HexaBit.",
+    install_add_failed: "⚠ HexaBit could not be added to the {0}: {1}",
+    install_remove_failed: "⚠ HexaBit could not be removed from the {0}: {1}",
 
     bit_width: "Bit width:",
     signedness: "Sign:",
@@ -170,7 +197,7 @@ pub static EN: Texts = Texts {
     about_docs: "Documentation (README)",
     about_project_page: "Project page",
     about_inspiration_title: "Inspiration",
-    about_inspiration_text: "HexBinCalc is a modern reinterpretation of “HEX-DEZ-BIN” (2008) by André Räppel, rebuilt from the ground up in Rust. With sincere thanks for the idea and the original.",
+    about_inspiration_text: "HexaBit is a modern reinterpretation of “HEX-DEZ-BIN” (2008) by André Räppel, rebuilt from the ground up in Rust. With sincere thanks for the idea and the original.",
     ok: "OK",
 
     update_title: "Check for updates",
@@ -204,15 +231,27 @@ pub static DE: Texts = Texts {
     menu_help: "Hilfe",
     menu_language: "Sprache",
     menu_theme: "Design",
-    theme_system: "Wie System",
+    theme_system: "System",
     theme_light: "Hell",
     theme_dark: "Dunkel",
     theme_toggle: "Design wechseln",
     theme_toggle_hint: "Design: {0} – zum Wechseln klicken",
-    menu_docs: "Dokumentation (README)",
-    menu_check_updates: "Auf Updates prüfen …",
-    menu_about: "Über HexBinCalc …",
+    menu_github: "Auf GitHub",
+    menu_check_updates: "Auf Updates prüfen",
+    menu_about: "Über HexaBit",
     installed_version: "Installierte Version: {0}",
+    menu_add_to: "Zum {0} hinzufügen",
+    menu_add_hint: "Kopiert das Programm nach {0} und fügt es dem {1} hinzu",
+    menu_remove_from: "Aus dem {0} entfernen",
+    place_windows: "Startmenü",
+    place_linux: "Anwendungsmenü",
+    place_macos: "Programme-Ordner",
+    install_added: "HexaBit wurde zum {0} hinzugefügt. Sie können die App ab sofort von dort starten – die heruntergeladene Datei wird nicht mehr benötigt.",
+    install_location: "Speicherort: {0}",
+    install_removed: "HexaBit wurde aus dem {0} entfernt.",
+    install_removed_on_exit: "HexaBit wurde aus dem {0} entfernt. Die Programmdatei wird gelöscht, sobald Sie HexaBit beenden.",
+    install_add_failed: "⚠ HexaBit konnte nicht zum {0} hinzugefügt werden: {1}",
+    install_remove_failed: "⚠ HexaBit konnte nicht aus dem {0} entfernt werden: {1}",
 
     bit_width: "Anzahl Bits:",
     signedness: "Vorzeichen:",
@@ -243,7 +282,7 @@ pub static DE: Texts = Texts {
     about_docs: "Dokumentation (README)",
     about_project_page: "Projektseite",
     about_inspiration_title: "Inspiration",
-    about_inspiration_text: "HexBinCalc ist eine moderne Neuinterpretation von „HEX-DEZ-BIN“ (2008) von André Räppel – von Grund auf neu in Rust geschrieben. Herzlichen Dank für die Idee und das Original.",
+    about_inspiration_text: "HexaBit ist eine moderne Neuinterpretation von „HEX-DEZ-BIN“ (2008) von André Räppel – von Grund auf neu in Rust geschrieben. Herzlichen Dank für die Idee und das Original.",
     ok: "OK",
 
     update_title: "Auf Updates prüfen",

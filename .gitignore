@@ -5,3 +5,5 @@
 *.diff.png
 *.new.png
 *.old.png
+# Local design drafts (name and icon proposals) – stay local, never commit
+/design/

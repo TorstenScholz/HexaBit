@@ -2,16 +2,40 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use eframe::egui;
-use hexbincalc::app::{APP_NAME, HexBinApp, window_sizes};
-use hexbincalc::update::CURRENT_VERSION;
+use hexabit::app::{APP_NAME, HexaBitApp, window_sizes};
+use hexabit::update::CURRENT_VERSION;
+
+/// The app was called "HexBinCalc" up to 1.0.1: take over its settings once.
+fn migrate_old_settings() {
+    let (Some(old), Some(new)) = (
+        eframe::storage_dir("HexBinCalc"),
+        eframe::storage_dir(APP_NAME),
+    ) else {
+        return;
+    };
+    let (old_file, new_file) = (old.join("app.ron"), new.join("app.ron"));
+    if old_file.exists() && !new_file.exists() && std::fs::create_dir_all(&new).is_ok() {
+        let _ = std::fs::copy(old_file, new_file);
+    }
+}
 
 fn main() -> eframe::Result {
+    migrate_old_settings();
     let (size, min_size) = window_sizes();
+    let viewport = egui::ViewportBuilder::default()
+        .with_title(format!("{APP_NAME} {CURRENT_VERSION}"))
+        .with_inner_size(size)
+        .with_min_inner_size(min_size)
+        .with_icon(
+            eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon/hexabit-256.png"))
+                .expect("embedded icon is a valid PNG"),
+        );
+    // Linux: lets the desktop match the window to its menu entry
+    // (`StartupWMClass` in the .desktop file written by `install`).
+    #[cfg(target_os = "linux")]
+    let viewport = viewport.with_app_id(hexabit::install::BINARY_NAME);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(format!("{APP_NAME} {CURRENT_VERSION}"))
-            .with_inner_size(size)
-            .with_min_inner_size(min_size),
+        viewport,
         // OpenGL needs far less memory than wgpu for an app this small.
         renderer: eframe::Renderer::Glow,
         // Always start with the window fitted to the content (equal margins)
@@ -22,6 +46,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         APP_NAME,
         options,
-        Box::new(|cc| Ok(Box::new(HexBinApp::new(cc)))),
+        Box::new(|cc| Ok(Box::new(HexaBitApp::new(cc)))),
     )
 }
