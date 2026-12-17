@@ -77,8 +77,10 @@ jobs:
         shell: bash
         run: |
           name="hexabit-${GITHUB_REF_NAME}-${{ matrix.target }}"
-          mkdir -p "dist/$name"
-          cp README.md LICENSE THIRD_PARTY_LICENSES.txt assets/fonts/*-OFL.txt "dist/$name/"
+          # Top level: only the program and the README; all license texts in licenses/.
+          mkdir -p "dist/$name/licenses"
+          cp README.md "dist/$name/"
+          cp LICENSE THIRD_PARTY_LICENSES.txt assets/fonts/*-OFL.txt "dist/$name/licenses/"
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp "target/${{ matrix.target }}/release/hexabit.exe" "dist/$name/"
             (cd dist && 7z a "$name.zip" "$name" > /dev/null)

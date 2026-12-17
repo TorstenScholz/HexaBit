@@ -80,7 +80,7 @@ Unpack the archive and start the program; no installation is needed
 - **Linux:** `hexabit` (run `chmod +x hexabit` first if needed)
 - **macOS:** `hexabit` (Apple Silicon: `aarch64-apple-darwin`, Intel: `x86_64-apple-darwin`)
 
-Each archive also contains the license texts (`LICENSE`, `THIRD_PARTY_LICENSES.txt`, `*-OFL.txt`).
+Besides the program, each archive contains this README and a folder `licenses/` with all license texts (`LICENSE`, `THIRD_PARTY_LICENSES.txt`, `*-OFL.txt`).
 
 ### Security warning on the first start
 
@@ -203,7 +203,7 @@ Once a week and on every push it also checks the dependencies for known vulnerab
    git push origin main --tags
    ```
 3. The workflow `.github/workflows/release.yml` tests and builds the app for Windows, Linux and macOS (Intel and Apple Silicon) and creates a GitHub release
-   with the archives (program, licenses, `THIRD_PARTY_LICENSES.txt`), the checksums `SHA256SUMS` and a build provenance attestation.
+   with the archives (program, README, `licenses/` folder), the checksums `SHA256SUMS` and a build provenance attestation.
    This is exactly the release the app's update check looks for.
 
 The GitHub link and the update check use the `repository` field in `Cargo.toml`.
@@ -246,7 +246,7 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY 
 ### Third-party components
 
 The licenses of all Rust crates contained in the program are listed in `THIRD_PARTY_LICENSES.txt`,
-which every release archive contains (generated with `cargo about generate about.hbs -o THIRD_PARTY_LICENSES.txt`).
+which every release archive contains in its `licenses/` folder (generated with `cargo about generate about.hbs -o THIRD_PARTY_LICENSES.txt`).
 
 The embedded fonts keep their own license, the [SIL Open Font License 1.1](https://openfontlicense.org), which permits bundling them with software under any license:
 
