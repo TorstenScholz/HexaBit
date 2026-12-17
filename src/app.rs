@@ -3,8 +3,8 @@
 use std::sync::{Arc, mpsc};
 
 use eframe::egui::{
-    self, Align, Button, FontId, Frame, Id, Layout, Margin, Modal, OpenUrl, RichText, Role,
-    TextEdit, ThemePreference, Ui, Vec2, ViewportCommand, WidgetInfo, vec2,
+    self, Align, Button, FontId, Frame, Id, Layout, Margin, Modal, OpenUrl, Rect, RichText, Role,
+    Stroke, StrokeKind, TextEdit, ThemePreference, Ui, Vec2, ViewportCommand, WidgetInfo, vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -18,12 +18,22 @@ const STORAGE_KEY: &str = "settings";
 
 // Bit matrix geometry (logical points). All groups get exactly the same size
 // so that the frames line up in both rows.
-const CELL_WIDTH: f32 = 22.0;
-const CELL_GAP: f32 = 2.0;
-const NIBBLE_GAP: f32 = 6.0;
+const CELL_WIDTH: f32 = 20.0;
+/// Free space between two neighbouring bits – also between two set bits.
+pub const CELL_GAP: f32 = 5.0;
+const NIBBLE_GAP: f32 = 12.0;
 const GROUP_GAP: f32 = 8.0;
 const GROUP_MARGIN: i8 = 6;
+/// Horizontal space between label, field and copy button.
+const FIELD_SPACING: f32 = 8.0;
 const GROUP_INNER_WIDTH: f32 = 8.0 * CELL_WIDTH + 8.0 * CELL_GAP + NIBBLE_GAP;
+
+/// Space around the content: left, right, below the menu bar and at the bottom.
+pub const CONTENT_MARGIN: f32 = 12.0;
+/// Time without size changes after which the window is fitted to the content.
+const RESIZE_SETTLE_SECONDS: f64 = 0.4;
+/// Tolerance (points) for "window already fits the content".
+const FIT_TOLERANCE: f32 = 2.0;
 
 /// Everything that is remembered between sessions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,6 +42,8 @@ pub struct Settings {
     pub value: Value,
     pub language: Language,
     pub theme: ThemePreference,
+    /// Last window size in logical points (`None`: fit to the content).
+    pub window_size: Option<[f32; 2]>,
 }
 
 impl Default for Settings {
@@ -40,6 +52,7 @@ impl Default for Settings {
             value: Value::default(),
             language: Language::detect(),
             theme: ThemePreference::System,
+            window_size: None,
         }
     }
 }
@@ -66,6 +79,14 @@ struct Field {
     error: Option<ParseError>,
 }
 
+/// Keeps the window size in line with the content (same margin on all sides).
+#[derive(Debug, Default)]
+struct WindowFit {
+    fitted_once: bool,
+    last_size: Vec2,
+    last_change: f64,
+}
+
 enum UpdateState {
     Idle,
     Checking(mpsc::Receiver<UpdateResult>),
@@ -78,6 +99,13 @@ pub struct HexBinApp {
     /// The stored theme is pushed to egui once, afterwards egui is the source of truth.
     theme_applied: bool,
     auto_scale: bool,
+    /// Width of the bit matrix (measured) – the fields end flush with it.
+    matrix_width: Option<f32>,
+    /// Size the window needs at the current zoom: content plus equal margins.
+    design_size: Option<Vec2>,
+    /// Screen rectangle of the content (without margins) of the last frame.
+    content_rect: Rect,
+    window_fit: WindowFit,
     show_about: bool,
     show_update: bool,
     update_state: UpdateState,
@@ -102,6 +130,10 @@ impl HexBinApp {
             fields: Default::default(),
             theme_applied: false,
             auto_scale: true,
+            matrix_width: None,
+            design_size: None,
+            content_rect: Rect::NOTHING,
+            window_fit: WindowFit::default(),
             show_about: false,
             show_update: false,
             update_state: UpdateState::Idle,
@@ -120,7 +152,19 @@ impl HexBinApp {
         self
     }
 
-    /// Enables/disables scaling the UI with the window size (on by default).
+    /// Window size needed to show the content with [`CONTENT_MARGIN`] on all
+    /// sides (in points). Known after the first frame.
+    pub fn design_size(&self) -> Option<Vec2> {
+        self.design_size
+    }
+
+    /// Screen rectangle of the content (without margins) of the last frame.
+    pub fn content_rect(&self) -> Rect {
+        self.content_rect
+    }
+
+    /// Enables/disables scaling the UI with the window size and fitting the
+    /// window to the content (on by default).
     pub fn with_auto_scale(mut self, enabled: bool) -> Self {
         self.auto_scale = enabled;
         self
@@ -214,7 +258,72 @@ impl HexBinApp {
         if self.auto_scale {
             // Ctrl +/- would be overridden immediately, so switch it off.
             ctx.options_mut(|o| o.zoom_with_keyboard = false);
-            scaling::apply(ctx);
+            if self.window_fit.fitted_once {
+                scaling::apply(ctx, self.design_size.unwrap_or(scaling::BASE_SIZE));
+            } else {
+                // Start at zoom 1, ignoring a zoom egui restored from the last
+                // session; the window is fitted to the content first.
+                ctx.set_zoom_factor(1.0);
+            }
+        }
+    }
+
+    /// Fits the window to the content so that there is the same margin on
+    /// all sides: right at start, and again once the user has stopped
+    /// resizing (the zoom then follows the window, the window snaps to the
+    /// content's aspect ratio).
+    fn fit_window(&mut self, ctx: &egui::Context) {
+        let Some(design) = self.design_size else {
+            return;
+        };
+        let (now, size, maximized, fullscreen, monitor) = ctx.input(|i| {
+            let vp = i.viewport();
+            (
+                i.time,
+                i.content_rect().size(),
+                vp.maximized.unwrap_or(false),
+                vp.fullscreen.unwrap_or(false),
+                vp.monitor_size,
+            )
+        });
+        let fit = &mut self.window_fit;
+        if (size - fit.last_size).length() > 0.5 {
+            fit.last_size = size;
+            fit.last_change = now;
+        }
+        if !fit.fitted_once {
+            // At start: wait until zoom 1 is really active (a zoom change only
+            // takes effect in the next frame), then fit the window once.
+            let native = ctx.native_pixels_per_point().unwrap_or(1.0);
+            if (ctx.pixels_per_point() - native).abs() > 0.001 {
+                ctx.request_repaint();
+                return;
+            }
+            // Restore the size of the last session, or fit to the content.
+            // At zoom 1, points are logical points – the unit we store.
+            let saved = self.settings.window_size.map(Vec2::from);
+            let target = scaling::startup_window_size(saved, design, monitor);
+            if !(maximized || fullscreen) && (size - target).abs().max_elem() > FIT_TOLERANCE {
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(target));
+            }
+            fit.fitted_once = true;
+            fit.last_change = now;
+            return;
+        }
+        if !(maximized || fullscreen) {
+            // Remember the logical window size for the next start.
+            self.settings.window_size = Some((size * ctx.zoom_factor()).into());
+        }
+        let fits = (size - design).abs().max_elem() <= FIT_TOLERANCE;
+        if fits || maximized || fullscreen {
+            return;
+        }
+        if now - fit.last_change >= RESIZE_SETTLE_SECONDS {
+            // After resizing: keep the zoom, snap to the content's aspect ratio.
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(design));
+            fit.last_change = now;
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(RESIZE_SETTLE_SECONDS));
         }
     }
 
@@ -226,8 +335,13 @@ impl HexBinApp {
         self.prepare_context(&ctx);
         self.poll_update_check();
 
-        egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
-        egui::CentralPanel::default_margins().show(ui, |ui| {
+        let menu = egui::Panel::top("menu")
+            .show(ui, |ui| self.menu_bar(ui))
+            .response
+            .rect;
+        let frame =
+            Frame::central_panel(ui.style()).inner_margin(Margin::same(CONTENT_MARGIN as i8));
+        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 self.settings_row(ui);
                 ui.add_space(8.0);
@@ -238,8 +352,20 @@ impl HexBinApp {
                 self.operations(ui);
                 ui.add_space(8.0);
                 self.info(ui);
+                self.content_rect = ui.min_rect();
             });
         });
+
+        // The matrix defines the width, the stacked rows the height.
+        if let Some(width) = self.matrix_width {
+            self.design_size = Some(vec2(
+                width + 2.0 * CONTENT_MARGIN,
+                menu.height() + self.content_rect.height() + 2.0 * CONTENT_MARGIN,
+            ));
+        }
+        if self.auto_scale {
+            self.fit_window(&ctx);
+        }
 
         self.about_dialog(&ctx);
         self.update_dialog(&ctx);
@@ -295,10 +421,28 @@ impl HexBinApp {
             });
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                egui::widgets::global_theme_preference_buttons(ui);
+                self.theme_toggle(ui);
                 ui.weak(format!("v{}", update::CURRENT_VERSION));
             });
         });
+    }
+
+    /// One button that cycles through follow system → light → dark.
+    fn theme_toggle(&mut self, ui: &mut Ui) {
+        let t = self.t();
+        let (icon, name, next) = match self.settings.theme {
+            ThemePreference::System => ("💻", t.theme_system, ThemePreference::Light),
+            ThemePreference::Light => ("☀", t.theme_light, ThemePreference::Dark),
+            ThemePreference::Dark => ("🌙", t.theme_dark, ThemePreference::System),
+        };
+        let response = ui
+            .add(Button::new(RichText::new(icon).size(16.0)).frame(false))
+            .on_hover_text(fill(t.theme_toggle_hint, &[&name]));
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, t.theme_toggle));
+        if response.clicked() {
+            self.settings.theme = next;
+            ui.ctx().set_theme(next);
+        }
     }
 
     fn settings_row(&mut self, ui: &mut Ui) {
@@ -330,17 +474,23 @@ impl HexBinApp {
     /// all frames line up regardless of label widths.
     fn bit_matrix(&mut self, ui: &mut Ui) {
         let mut toggled = None;
+        let mut width: f32 = 0.0;
         for row in [1u32, 0] {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = GROUP_GAP;
-                for byte in (0..4).rev() {
-                    let low = (row * 4 + byte) * 8;
-                    if let Some(bit) = self.bit_group(ui, low) {
-                        toggled = Some(bit);
+            let row_rect = ui
+                .horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = GROUP_GAP;
+                    for byte in (0..4).rev() {
+                        let low = (row * 4 + byte) * 8;
+                        if let Some(bit) = self.bit_group(ui, low) {
+                            toggled = Some(bit);
+                        }
                     }
-                }
-            });
+                })
+                .response
+                .rect;
+            width = width.max(row_rect.width());
         }
+        self.matrix_width = Some(width);
         if let Some(bit) = toggled {
             self.settings.value.toggle_bit(bit);
             self.refresh_fields(None);
@@ -402,9 +552,8 @@ impl HexBinApp {
         .inner
     }
 
-    /// Width of the input fields: wide enough for 64 bit binary including the
-    /// nibble separators, but never wider than the space next to the labels
-    /// and copy buttons (so nothing gets cut off at the right edge).
+    /// Width of the input fields: the copy buttons end flush with the right
+    /// edge of the bit matrix, so the matrix alone defines the content width.
     fn field_width(&self, ui: &Ui) -> f32 {
         let t = self.t();
         let text_width = |text: String, style: egui::TextStyle| {
@@ -414,15 +563,14 @@ impl HexBinApp {
                 .size()
                 .x
         };
-        let needed = text_width("0".repeat(64 + 15), egui::TextStyle::Monospace) + 16.0;
         let label = Radix::ALL
             .iter()
             .map(|r| text_width(t.radix_label(*r), egui::TextStyle::Body))
             .fold(0.0, f32::max);
         let copy = text_width(t.copy.to_string(), egui::TextStyle::Button)
             + 2.0 * ui.spacing().button_padding.x;
-        let available = ui.available_width() - label - copy - 2.0 * 8.0 - 4.0;
-        needed.min(available).max(120.0)
+        let total = self.matrix_width.unwrap_or_else(|| ui.available_width());
+        (total - label - copy - 2.0 * FIELD_SPACING).max(120.0)
     }
 
     fn value_fields(&mut self, ui: &mut Ui) {
@@ -434,7 +582,7 @@ impl HexBinApp {
 
         egui::Grid::new("values")
             .num_columns(3)
-            .spacing([8.0, 6.0])
+            .spacing([FIELD_SPACING, 6.0])
             .show(ui, |ui| {
                 for radix in Radix::ALL {
                     let label = ui.label(t.radix_label(radix));
@@ -447,6 +595,14 @@ impl HexBinApp {
                                 .id_salt(radix.prefix().to_owned() + "field"),
                         )
                         .labelled_by(label.id);
+                    if field.error.is_some() {
+                        ui.painter().rect_stroke(
+                            response.rect,
+                            ui.visuals().widgets.inactive.corner_radius,
+                            Stroke::new(1.5, ui.visuals().error_fg_color),
+                            StrokeKind::Outside,
+                        );
+                    }
 
                     if response.changed() {
                         match self.settings.value.parse(radix, &field.text) {
@@ -472,12 +628,6 @@ impl HexBinApp {
                         ui.ctx().copy_text(text);
                     }
                     ui.end_row();
-
-                    if let Some(error) = self.field_error(radix) {
-                        ui.label("");
-                        ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {error}"));
-                        ui.end_row();
-                    }
                 }
             });
 
@@ -525,11 +675,25 @@ impl HexBinApp {
         }
     }
 
+    /// Status line: the error of the field being edited (at most one field
+    /// can have an error, since leaving a field discards invalid input),
+    /// otherwise range, set bits and alternative interpretations.
+    /// Always exactly one line, so the content height never changes.
     fn info(&self, ui: &mut Ui) {
         let t = self.t();
-        let value = self.settings.value;
-        let (min, max) = range(value.width(), value.signedness());
-        ui.horizontal_wrapped(|ui| {
+        let error = Radix::ALL
+            .iter()
+            .find_map(|r| self.field_error(*r).map(|e| (*r, e)));
+        ui.horizontal(|ui| {
+            if let Some((radix, message)) = error {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    format!("⚠ {}: {message}", t.radix(radix)),
+                );
+                return;
+            }
+            let value = self.settings.value;
+            let (min, max) = range(value.width(), value.signedness());
             ui.weak(fill(t.info_range, &[&min, &max]));
             ui.separator();
             ui.weak(fill(t.info_set_bits, &[&value.count_ones()]));
@@ -566,7 +730,6 @@ impl HexBinApp {
             ui.separator();
             ui.label(RichText::new(t.about_inspiration_title).strong());
             ui.label(t.about_inspiration_text);
-            ui.hyperlink_to("www.raeppel.de", update::INSPIRATION_URL);
             ui.add_space(8.0);
             ui.vertical_centered(|ui| {
                 if ui.button(t.ok).clicked() {

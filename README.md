@@ -7,9 +7,9 @@ Individual bits can be toggled with a click. The user interface is available in 
 
 ## Acknowledgements
 
-HexBinCalc is a modern rewrite in Rust, inspired by the Windows program **“HEX-DEZ-BIN” (Umrechnung HEX-DEZ-BIN signed/unsigned, 2008) by André Räppel** ([www.raeppel.de](https://www.raeppel.de)).
-Many thanks for the idea and the original tool! The credit also appears in the app under *Help → About HexBinCalc …*.
-HexBinCalc contains no code or assets of the original program.
+HexBinCalc is a modern reinterpretation of **“HEX-DEZ-BIN” (2008) by André Räppel**, a small Windows tool for converting between hexadecimal, decimal and binary, signed and unsigned.
+It has been rebuilt from the ground up in Rust. With sincere thanks for the idea and the original!
+The same credit appears in the app under *Help → About HexBinCalc …*. HexBinCalc contains no code or assets of the original program.
 
 ## Features
 
@@ -18,17 +18,18 @@ HexBinCalc contains no code or assets of the original program.
 | **Bit width** | 8, 16, 32 or 64 bit |
 | **Sign** | unsigned or signed (two's complement). Switching keeps the bit pattern and only changes its interpretation. |
 | **Input fields** | Decimal, hexadecimal, binary and octal. Every input updates all other fields immediately. |
-| **Bit matrix** | 64 clickable bits, grouped by bytes and nibbles and neatly aligned. Bits above the bit width are greyed out. |
-| **Errors** | Shown directly below the field instead of a popup, e.g. “Value out of range 0 … 255”. Leaving the field restores the last valid value. |
+| **Bit matrix** | 64 clickable bits, grouped by bytes and nibbles, neatly aligned and always with a clear gap between neighbouring bits. Bits above the bit width are greyed out. |
+| **Errors** | No popups: the field gets a red outline and the status line shows the reason, e.g. “Decimal: Value out of range 0 … 255”. Leaving the field restores the last valid value. |
 | **Copy** | Copies any value to the clipboard with a prefix (`0x…`, `0b…`, `0o…`) |
 | **Operations** | NOT, negation (−x), `<< 1`, `>> 1` (arithmetic when signed), swap bytes (endianness), clear |
 | **Extra info** | Value range, number of set bits, IEEE 754 float value (32/64 bit) and ASCII character (8 bit) |
 | **Language** | English or German (*View → Language*). The default follows the operating system language. |
-| **Theme** | Follow system, light or dark (*View → Theme* or the icons at the top right) |
-| **Scaling** | The whole interface scales with the window size and adapts to changes of the display resolution or scaling factor. |
-| **Remembers** | the last value, bit width and sign, the language and the theme |
+| **Theme** | Follow system, light or dark – via the toggle at the far right of the menu bar (💻 → ☀ → 🌙) or *View → Theme* |
+| **Window** | The first start opens the window exactly as large as the content, with the same margin on all sides. Afterwards the app remembers the last window size. |
+| **Scaling** | The whole interface scales with the window size and adapts to changes of the display resolution or scaling factor. After resizing, the window snaps to the content's aspect ratio, so the margins stay even. |
+| **Remembers** | the last value, bit width and sign, the language, the theme and the window size |
 | **Help menu** | Link to this documentation, update check and the installed version |
-| **Font** | [Martian Mono](https://github.com/evilmartians/mono) for the number fields and the bit matrix |
+| **Fonts** | [Inter Tight](https://github.com/rsms/inter-tight) Regular for the interface, [Martian Mono](https://github.com/evilmartians/mono) for the number fields and the bit matrix |
 
 ### Dark theme, 64 bit
 
@@ -137,10 +138,10 @@ In addition, GitHub Actions runs formatting, Clippy, build and tests on Windows,
 
 ## Publishing a new version
 
-1. Bump the version in `Cargo.toml` (e.g. `0.2.0`).
-2. Commit, then create and push a tag:
+1. Set the version in `Cargo.toml` (the first release is `1.0.0`, the next one e.g. `1.1.0`).
+2. Commit, then create and push a matching tag:
    ```sh
-   git tag v0.2.0
+   git tag v1.0.0
    git push origin main --tags
    ```
 3. The workflow `.github/workflows/release.yml` tests and builds the app for Windows, Linux and macOS (Intel and Apple Silicon) and creates a GitHub release.
@@ -157,19 +158,29 @@ The documentation link and the update check use the `repository` field in `Cargo
 │   ├── convert.rs     Core logic (no GUI): parsing, formatting, bit operations
 │   ├── app.rs         User interface (egui)
 │   ├── i18n.rs        English and German texts
-│   ├── fonts.rs       Embedded Martian Mono font
+│   ├── fonts.rs       Embedded fonts (Inter Tight, Martian Mono)
 │   ├── scaling.rs     Scales the UI with window size and display scaling
 │   └── update.rs      Version check via the GitHub releases API
 ├── tests/
 │   ├── ui.rs          UI tests
 │   └── screenshots.rs Generates the README screenshots
-├── assets/fonts/      Martian Mono + license (SIL OFL 1.1)
+├── assets/fonts/      Inter Tight, Martian Mono + their licenses (SIL OFL 1.1)
 ├── docs/screenshots/
 ├── scripts/           build.ps1 / build.sh (build + tests)
 └── .github/workflows/ CI and release
 ```
 
-## Licenses
+## License
 
-- HexBinCalc: to be decided.
-- Martian Mono: © 2021 The Martian Mono Project Authors, [SIL Open Font License 1.1](assets/fonts/OFL.txt). The embedded file is the *Nerd Font Mono* variant from [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts).
+HexBinCalc is free software: you can redistribute it and/or modify it under the terms of the
+**GNU General Public License** as published by the Free Software Foundation, either **version 3** of the License, or (at your option) any later version.
+See [LICENSE](LICENSE) for the full text.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+### Third-party fonts
+
+The embedded fonts keep their own license, the [SIL Open Font License 1.1](https://openfontlicense.org), which permits bundling them with software under any license:
+
+- **Inter Tight** – © 2022 The Inter Project Authors ([rsms/inter-tight](https://github.com/rsms/inter-tight)), see [assets/fonts/InterTight-OFL.txt](assets/fonts/InterTight-OFL.txt)
+- **Martian Mono** – © 2021 The Martian Mono Project Authors ([evilmartians/mono](https://github.com/evilmartians/mono)), see [assets/fonts/MartianMono-OFL.txt](assets/fonts/MartianMono-OFL.txt). The embedded file is the *Nerd Font Mono* variant from [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts).

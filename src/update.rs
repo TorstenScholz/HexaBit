@@ -8,9 +8,6 @@ pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Repository URL (from `Cargo.toml`, field `repository`).
 pub const REPOSITORY_URL: &str = env!("CARGO_PKG_REPOSITORY");
 
-/// Website of the original program that inspired this one.
-pub const INSPIRATION_URL: &str = "https://www.raeppel.de";
-
 /// Link to the documentation (README in the repository).
 pub fn readme_url() -> String {
     format!("{REPOSITORY_URL}#readme")

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use eframe::egui::{Key, Modifiers, ThemePreference};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use hexbincalc::app::{HexBinApp, Settings};
+use hexbincalc::app::{CELL_GAP, CONTENT_MARGIN, HexBinApp, Settings};
 use hexbincalc::convert::{BitWidth, Radix, Signedness, Value};
 use hexbincalc::i18n::{DE, EN, Language, Texts, fill};
 use hexbincalc::update::{CURRENT_VERSION, UpdateError, UpdateResult, UpdateStatus};
@@ -18,6 +18,7 @@ fn settings(raw: u64, width: BitWidth, signedness: Signedness, language: Languag
         value: Value::new(raw, width, signedness),
         language,
         theme: ThemePreference::Light,
+        window_size: None,
     }
 }
 
@@ -32,7 +33,7 @@ fn app(settings: Settings) -> HexBinApp {
 fn harness_with(app: HexBinApp) -> Harness<'static, HexBinApp> {
     let mut h = Harness::builder()
         .with_size([1000.0, 700.0])
-        .build_ui_state(|ui, app: &mut HexBinApp| app.show(ui), app);
+        .build_eframe(move |_cc| app);
     h.run(); // first frames: install fonts, apply theme
     h
 }
@@ -244,6 +245,79 @@ fn bit_matrix_is_aligned() {
     }
 }
 
+/// Neighbouring bits never touch: there is always a visible gap, even
+/// between two set bits.
+#[test]
+fn bits_keep_a_minimum_gap() {
+    let h = harness(u64::MAX, BitWidth::W64, Signedness::Unsigned);
+    for bit in 1..64 {
+        if bit % 8 == 0 {
+            continue; // different byte group, wider gap anyway
+        }
+        let left = h.get_by_label(&format!("Bit {bit}")).rect();
+        let right = h.get_by_label(&format!("Bit {}", bit - 1)).rect();
+        let gap = right.left() - left.right();
+        assert!(
+            gap >= CELL_GAP - 0.01,
+            "gap between bit {bit} and {} is only {gap}",
+            bit - 1
+        );
+    }
+}
+
+// ---- Window layout ---------------------------------------------------------------
+
+/// With the window at its design size, the content has the same margin on
+/// all four sides (left/top are the reference).
+#[test]
+fn content_has_equal_margins_at_design_size() {
+    for lang in Language::ALL {
+        let mut h = harness_with(app(settings(0, BitWidth::W64, Signedness::Signed, lang)));
+        let design = h
+            .state()
+            .design_size()
+            .expect("design size after first frame");
+        h.set_size(design);
+        h.run();
+
+        let content = h.state().content_rect();
+        let menu_bottom = content.top() - CONTENT_MARGIN;
+        let margins = [
+            ("left", content.left()),
+            ("right", design.x - content.right()),
+            ("top", content.top() - menu_bottom),
+            ("bottom", design.y - content.bottom()),
+        ];
+        for (side, margin) in margins {
+            assert!(
+                (margin - CONTENT_MARGIN).abs() < 1.0,
+                "{lang:?}: {side} margin is {margin}, expected {CONTENT_MARGIN} ({margins:?})"
+            );
+        }
+        // The rightmost element (bit 0 / copy buttons) ends at the right margin.
+        let bit0 = h.get_by_label("Bit 0").rect();
+        assert!(bit0.right() <= content.right() + 0.5);
+        let copy = h.get_all_by_label(lang.texts().copy).next().unwrap().rect();
+        assert!(
+            (copy.right() - content.right()).abs() < 1.0,
+            "{lang:?}: copy button ends at {}, content at {}",
+            copy.right(),
+            content.right()
+        );
+    }
+}
+
+/// An error must not change the content height (otherwise the bottom margin
+/// would shrink): it is shown in the status line instead of an extra row.
+#[test]
+fn errors_do_not_change_the_layout_height() {
+    let mut h = harness(0, BitWidth::W8, Signedness::Unsigned);
+    let before = h.state().design_size().unwrap();
+    enter(&mut h, Radix::Dec, "300");
+    h.get_by_label_contains("⚠ Decimal: Value out of range 0 … 255");
+    assert_eq!(h.state().design_size().unwrap(), before);
+}
+
 // ---- Settings row ----------------------------------------------------------------
 
 #[test]
@@ -356,6 +430,27 @@ fn theme_from_settings_is_applied_and_changes_are_tracked() {
     assert_eq!(h.state().settings().theme, ThemePreference::System);
 }
 
+#[test]
+fn theme_toggle_cycles_through_all_modes() {
+    let mut h = harness(0, BitWidth::W8, Signedness::Unsigned);
+    let mut seen = vec![h.state().settings().theme];
+    for _ in 0..3 {
+        click(&mut h, EN.theme_toggle);
+        let theme = h.state().settings().theme;
+        assert_eq!(h.ctx.options(|o| o.theme_preference), theme);
+        seen.push(theme);
+    }
+    assert_eq!(
+        seen,
+        [
+            ThemePreference::Light,
+            ThemePreference::Dark,
+            ThemePreference::System,
+            ThemePreference::Light,
+        ]
+    );
+}
+
 // ---- Persistence -----------------------------------------------------------------
 
 #[test]
@@ -370,6 +465,9 @@ fn settings_survive_save_and_load() {
     click(&mut h, DE.theme_dark);
 
     let mut storage = MemoryStorage::default();
+    let mut settings = h.state().settings().clone();
+    settings.window_size = Some([1234.0, 567.0]);
+    let mut h = harness_with(app(settings));
     eframe::App::save(h.state_mut(), &mut storage);
 
     let restored = Settings::load(Some(&storage));
@@ -379,6 +477,7 @@ fn settings_survive_save_and_load() {
     );
     assert_eq!(restored.language, Language::German);
     assert_eq!(restored.theme, ThemePreference::Dark);
+    assert_eq!(restored.window_size, Some([1234.0, 567.0]));
 
     // A fresh app shows the restored state.
     let h = harness_with(app(restored));
@@ -407,6 +506,14 @@ fn help_menu_shows_installed_version_and_links() {
         h.get_by_label(t.menu_docs);
         h.get_by_label(t.menu_check_updates);
         h.get_by_label(t.menu_about);
+        // plain text entries, no icons
+        for text in [t.menu_docs, t.menu_check_updates, t.menu_about] {
+            assert!(
+                text.chars()
+                    .all(|c| c.is_alphanumeric() || " ()…-.".contains(c) || c.is_whitespace()),
+                "{text}"
+            );
+        }
     }
 }
 
@@ -417,8 +524,10 @@ fn about_dialog_shows_version_and_credits_original_author() {
     click(&mut h, EN.menu_about);
     assert!(h.state().is_about_dialog_open());
     h.get_by_label(&fill(EN.about_version, &[&CURRENT_VERSION]));
-    h.get_by_label_contains("André Räppel");
-    h.get_by_label("www.raeppel.de");
+    h.get_by_label(EN.about_inspiration_text);
+    assert!(EN.about_inspiration_text.contains("André Räppel"));
+    // No link to the original's website (it is no longer reachable).
+    assert!(h.query_by_label_contains("raeppel.de").is_none());
 
     click(&mut h, EN.ok);
     assert!(!h.state().is_about_dialog_open());

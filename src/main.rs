@@ -14,6 +14,9 @@ fn main() -> eframe::Result {
             .with_min_inner_size(min_size),
         // OpenGL needs far less memory than wgpu for an app this small.
         renderer: eframe::Renderer::Glow,
+        // Always start with the window fitted to the content (equal margins)
+        // instead of restoring an older, arbitrary window size.
+        persist_window: false,
         ..Default::default()
     };
     eframe::run_native(

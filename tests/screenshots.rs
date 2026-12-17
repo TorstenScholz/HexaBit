@@ -35,6 +35,7 @@ fn harness(
         value: Value::new(raw, width, signedness),
         language,
         theme,
+        window_size: None,
     };
     let app = HexBinApp::from_settings(settings)
         .with_update_checker(|| Err(UpdateError::Connection("offline".into())))
@@ -44,7 +45,12 @@ fn harness(
         .with_pixels_per_point(1.5)
         .with_render_cursor(false)
         .wgpu()
-        .build_ui_state(|ui, app: &mut HexBinApp| app.show(ui), app);
+        .build_eframe(move |_cc| app);
+    h.run();
+    // Same size the real app fits its window to: content plus equal margins.
+    let design = h.state().design_size().expect("design size");
+    println!("design size: {design:?}");
+    h.set_size(design);
     h.run();
     h
 }

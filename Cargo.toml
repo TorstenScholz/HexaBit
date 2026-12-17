@@ -1,12 +1,13 @@
 [package]
 name = "hexbincalc"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Converts between decimal, hexadecimal, binary and octal (signed/unsigned, 8–64 bit)"
 # Used for the documentation link and the update check.
 repository = "https://github.com/OWNER/HexBinCalculator"
 readme = "README.md"
+license = "GPL-3.0-or-later"
 
 [dependencies]
 # OpenGL renderer (glow) instead of wgpu: smaller binary, far less memory.

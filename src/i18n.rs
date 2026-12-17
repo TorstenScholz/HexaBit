@@ -85,6 +85,7 @@ texts! {
     // menu
     menu_file, menu_quit, menu_view, menu_help,
     menu_language, menu_theme, theme_system, theme_light, theme_dark,
+    theme_toggle, theme_toggle_hint,
     menu_docs, menu_check_updates, menu_about, installed_version,
     // main window
     bit_width, signedness, unsigned, signed,
@@ -133,9 +134,11 @@ pub static EN: Texts = Texts {
     theme_system: "Follow system",
     theme_light: "Light",
     theme_dark: "Dark",
-    menu_docs: "📖 Documentation (README)",
-    menu_check_updates: "🔄 Check for updates …",
-    menu_about: "ℹ About HexBinCalc …",
+    theme_toggle: "Switch theme",
+    theme_toggle_hint: "Theme: {0} – click to switch",
+    menu_docs: "Documentation (README)",
+    menu_check_updates: "Check for updates …",
+    menu_about: "About HexBinCalc …",
     installed_version: "Installed version: {0}",
 
     bit_width: "Bit width:",
@@ -167,7 +170,7 @@ pub static EN: Texts = Texts {
     about_docs: "Documentation (README)",
     about_project_page: "Project page",
     about_inspiration_title: "Inspiration",
-    about_inspiration_text: "This modern version, written in Rust, was inspired by the program “HEX-DEZ-BIN” (2008) by André Räppel. Many thanks!",
+    about_inspiration_text: "HexBinCalc is a modern reinterpretation of “HEX-DEZ-BIN” (2008) by André Räppel, rebuilt from the ground up in Rust. With sincere thanks for the idea and the original.",
     ok: "OK",
 
     update_title: "Check for updates",
@@ -204,9 +207,11 @@ pub static DE: Texts = Texts {
     theme_system: "Wie System",
     theme_light: "Hell",
     theme_dark: "Dunkel",
-    menu_docs: "📖 Dokumentation (README)",
-    menu_check_updates: "🔄 Auf Updates prüfen …",
-    menu_about: "ℹ Über HexBinCalc …",
+    theme_toggle: "Design wechseln",
+    theme_toggle_hint: "Design: {0} – zum Wechseln klicken",
+    menu_docs: "Dokumentation (README)",
+    menu_check_updates: "Auf Updates prüfen …",
+    menu_about: "Über HexBinCalc …",
     installed_version: "Installierte Version: {0}",
 
     bit_width: "Anzahl Bits:",
@@ -238,7 +243,7 @@ pub static DE: Texts = Texts {
     about_docs: "Dokumentation (README)",
     about_project_page: "Projektseite",
     about_inspiration_title: "Inspiration",
-    about_inspiration_text: "Diese moderne, in Rust geschriebene Version wurde durch das Programm „HEX-DEZ-BIN“ (2008) von André Räppel inspiriert. Vielen Dank!",
+    about_inspiration_text: "HexBinCalc ist eine moderne Neuinterpretation von „HEX-DEZ-BIN“ (2008) von André Räppel – von Grund auf neu in Rust geschrieben. Herzlichen Dank für die Idee und das Original.",
     ok: "OK",
 
     update_title: "Auf Updates prüfen",
