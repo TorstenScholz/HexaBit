@@ -1649,12 +1649,13 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hexabit"
-version = "1.0.6"
+version = "1.1.0"
 dependencies = [
  "eframe",
  "egui",
  "egui_kittest",
  "image",
+ "js-sys",
  "mslnk",
  "proptest",
  "raw-window-handle",
@@ -1664,6 +1665,8 @@ dependencies = [
  "serde_json",
  "sys-locale",
  "ureq",
+ "wasm-bindgen-futures",
+ "web-sys",
  "windows-sys 0.61.2",
  "winit",
  "winresource",

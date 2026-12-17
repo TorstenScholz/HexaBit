@@ -40,11 +40,14 @@ impl Language {
         }
     }
 
-    /// Language of the operating system (English if it cannot be determined).
+    /// Language of the operating system, in the web version that of the
+    /// browser (English if it cannot be determined).
     pub fn detect() -> Self {
-        sys_locale::get_locale()
-            .map(|l| Self::from_locale(&l))
-            .unwrap_or_default()
+        #[cfg(not(target_arch = "wasm32"))]
+        let locale = sys_locale::get_locale();
+        #[cfg(target_arch = "wasm32")]
+        let locale = crate::web::browser_language();
+        locale.map(|l| Self::from_locale(&l)).unwrap_or_default()
     }
 
     pub fn texts(self) -> &'static Texts {
@@ -112,6 +115,9 @@ texts! {
     // update errors
     upd_err_no_repository, upd_err_connection, upd_err_status, upd_err_response,
     upd_err_version_format, upd_err_aborted,
+    // web version (PWA)
+    menu_main, keypad_hint, keypad_input, keypad_close, keypad_key, keypad_sign,
+    keypad_backspace, rotate_hint, update_ready,
 }
 
 impl Texts {
@@ -227,6 +233,15 @@ pub static EN: Texts = Texts {
     upd_err_response: "Invalid response: {0}",
     upd_err_version_format: "Unknown version format: {0}",
     upd_err_aborted: "Check ended unexpectedly",
+    menu_main: "Menu",
+    keypad_hint: "Tap a field to open the keypad",
+    keypad_input: "Input: {0}",
+    keypad_close: "× close",
+    keypad_key: "Key {0}",
+    keypad_sign: "Change sign",
+    keypad_backspace: "Delete last digit",
+    rotate_hint: "Please turn your device upright",
+    update_ready: "New version available – update",
 };
 
 pub static DE: Texts = Texts {
@@ -316,6 +331,15 @@ pub static DE: Texts = Texts {
     upd_err_response: "Ungültige Antwort: {0}",
     upd_err_version_format: "Unbekanntes Versionsformat: {0}",
     upd_err_aborted: "Prüfung wurde unerwartet beendet",
+    menu_main: "Menü",
+    keypad_hint: "Feld antippen für Ziffernfeld",
+    keypad_input: "Eingabe: {0}",
+    keypad_close: "× schließen",
+    keypad_key: "Taste {0}",
+    keypad_sign: "Vorzeichen wechseln",
+    keypad_backspace: "Letzte Ziffer löschen",
+    rotate_hint: "Bitte Gerät hochkant drehen",
+    update_ready: "Neue Version verfügbar – aktualisieren",
 };
 
 /// Localized message for a parse error.

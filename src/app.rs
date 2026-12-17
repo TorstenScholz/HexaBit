@@ -14,23 +14,21 @@ use serde::{Deserialize, Serialize};
 use crate::convert::{BitWidth, ParseError, Radix, Signedness, Value, range};
 use crate::i18n::{self, Language, Texts, fill};
 use crate::install::{self, Removal};
+use crate::layout::{self, Form, MatrixGeometry};
 use crate::update::{self, UpdateError, UpdateResult, UpdateStatus};
 use crate::{fonts, scaling, window_aspect};
+
+mod web_layout;
 
 pub const APP_NAME: &str = "HexaBit";
 const STORAGE_KEY: &str = "settings";
 
-// Bit matrix geometry (logical points). All groups get exactly the same size
-// so that the frames line up in both rows.
-const CELL_WIDTH: f32 = 20.0;
+// Bit matrix geometry (logical points): see `MatrixGeometry::DESKTOP`. All
+// groups get exactly the same size so that the frames line up in both rows.
 /// Free space between two neighbouring bits – also between two set bits.
-pub const CELL_GAP: f32 = 5.0;
-const NIBBLE_GAP: f32 = 12.0;
-const GROUP_GAP: f32 = 8.0;
-const GROUP_MARGIN: i8 = 6;
+pub const CELL_GAP: f32 = MatrixGeometry::DESKTOP.cell_gap;
 /// Horizontal space between label, field and copy button.
 const FIELD_SPACING: f32 = 8.0;
-const GROUP_INNER_WIDTH: f32 = 8.0 * CELL_WIDTH + 8.0 * CELL_GAP + NIBBLE_GAP;
 
 /// Space around the content: left, right, below the menu bar and at the bottom.
 pub const CONTENT_MARGIN: f32 = 12.0;
@@ -101,8 +99,65 @@ struct WindowFit {
     last_physical_change: f64,
 }
 
+/// The on-screen keypad of the web version (touch screens only).
+#[derive(Debug, Clone, Copy)]
+struct KeypadState {
+    /// Field the keys type into.
+    radix: Radix,
+    /// Just opened: the first digit replaces the value.
+    fresh: bool,
+    /// The content still has to be scrolled so the field stays visible.
+    scroll_pending: bool,
+    scroll_frames: u32,
+}
+
+/// State of the responsive web layout (unused by the desktop app).
+#[derive(Debug)]
+struct WebState {
+    /// Fields are display-only and edited with the keypad.
+    touch: bool,
+    /// Touch sizes have been applied to the style.
+    touch_style: bool,
+    keypad: Option<KeypadState>,
+    /// Field shown in the keypad header (kept while it slides out).
+    keypad_radix: Radix,
+    /// Screen rectangles of the last frame (tap outside closes the keypad).
+    keypad_rect: Rect,
+    field_rects: [Rect; 4],
+    /// A tap started outside the keypad: close it when the finger is lifted.
+    close_on_release: bool,
+    form: Form,
+    bytes_per_row: u32,
+    /// The service worker has downloaded a new version.
+    update_ready: bool,
+    /// Colour last given to the page behind the canvas.
+    #[cfg(target_arch = "wasm32")]
+    page_background: Option<egui::Color32>,
+}
+
+impl Default for WebState {
+    fn default() -> Self {
+        Self {
+            touch: false,
+            touch_style: false,
+            keypad: None,
+            keypad_radix: Radix::Dec,
+            keypad_rect: Rect::NOTHING,
+            field_rects: [Rect::NOTHING; 4],
+            close_on_release: false,
+            form: Form::Wide,
+            bytes_per_row: MatrixGeometry::DESKTOP.bytes_per_row,
+            update_ready: false,
+            #[cfg(target_arch = "wasm32")]
+            page_background: None,
+        }
+    }
+}
+
 enum UpdateState {
     Idle,
+    // The web version never checks online (see `start_update_check`).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Checking(mpsc::Receiver<UpdateResult>),
     Done(UpdateResult),
 }
@@ -134,6 +189,9 @@ pub struct HexaBitApp {
     install_dialog: Option<InstallDialog>,
     /// Asking whether to really remove the application menu entry.
     confirm_remove: bool,
+    /// Responsive layout of the web version instead of the fixed desktop
+    /// window (`None` on the desktop).
+    web: Option<WebState>,
 }
 
 /// Result of adding to / removing from the application menu.
@@ -153,10 +211,18 @@ impl HexaBitApp {
     /// Creates the app and restores the settings of the last session.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let app = Self::from_settings(Settings::load(cc.storage));
-        match (install::Layout::current(), std::env::current_exe()) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let app = match (install::Layout::current(), std::env::current_exe()) {
             (Some(layout), Ok(exe)) => app.with_installer(layout, exe),
             _ => app,
-        }
+        };
+        // The browser decides the size: no zoom, no window fitting.
+        #[cfg(target_arch = "wasm32")]
+        let app = app
+            .with_auto_scale(false)
+            .with_web_layout(true)
+            .with_touch(crate::web::coarse_pointer());
+        app
     }
 
     pub fn from_settings(settings: Settings) -> Self {
@@ -173,10 +239,11 @@ impl HexaBitApp {
             show_about: false,
             show_update: false,
             update_state: UpdateState::Idle,
-            update_checker: Arc::new(update::check_for_updates),
+            update_checker: Arc::new(default_update_checker),
             installer: None,
             install_dialog: None,
             confirm_remove: false,
+            web: None,
         };
         app.refresh_fields(None);
         app
@@ -196,6 +263,59 @@ impl HexaBitApp {
     pub fn with_installer(mut self, layout: install::Layout, program: PathBuf) -> Self {
         self.installer = Some((layout, program));
         self
+    }
+
+    /// Uses the responsive layout of the web version (default in the browser;
+    /// tests use it to check the phone and tablet layouts).
+    pub fn with_web_layout(mut self, enabled: bool) -> Self {
+        self.web = enabled.then(WebState::default);
+        self
+    }
+
+    /// Web layout: treat the screen as a touch screen from the start (it is
+    /// switched on anyway at the first touch).
+    pub fn with_touch(mut self, touch: bool) -> Self {
+        if let Some(web) = &mut self.web {
+            web.touch = touch;
+        }
+        self
+    }
+
+    /// Web layout: a new version waits to be activated (normally reported by
+    /// the service worker).
+    pub fn set_update_ready(&mut self, ready: bool) {
+        if let Some(web) = &mut self.web {
+            web.update_ready = ready;
+        }
+    }
+
+    /// Web layout: form chosen for the current screen size.
+    pub fn form(&self) -> Option<Form> {
+        self.web.as_ref().map(|w| w.form)
+    }
+
+    /// Web layout: byte boxes per row of the bit matrix.
+    pub fn bytes_per_row(&self) -> u32 {
+        self.web
+            .as_ref()
+            .map_or(MatrixGeometry::DESKTOP.bytes_per_row, |w| w.bytes_per_row)
+    }
+
+    /// Web layout: the field the keypad types into, if it is open.
+    pub fn keypad_target(&self) -> Option<Radix> {
+        self.web.as_ref()?.keypad.map(|k| k.radix)
+    }
+
+    /// Web layout: screen rectangle of the keypad (last frame).
+    pub fn keypad_rect(&self) -> Rect {
+        self.web.as_ref().map_or(Rect::NOTHING, |w| w.keypad_rect)
+    }
+
+    /// Web layout: screen rectangle of a field (last frame).
+    pub fn field_rect(&self, radix: Radix) -> Rect {
+        self.web
+            .as_ref()
+            .map_or(Rect::NOTHING, |w| w.field_rects[radix.index()])
     }
 
     pub fn is_install_dialog_open(&self) -> bool {
@@ -273,6 +393,12 @@ impl HexaBitApp {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn start_update_check(&mut self, _ctx: &egui::Context) {
+        // Not offered in the browser: the service worker updates the app.
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn start_update_check(&mut self, ctx: &egui::Context) {
         let (tx, rx) = mpsc::channel();
         let checker = Arc::clone(&self.update_checker);
@@ -443,6 +569,10 @@ impl HexaBitApp {
 
     /// Draws the whole user interface (also used by the UI tests).
     pub fn show(&mut self, ui: &mut Ui) {
+        if self.web.is_some() {
+            self.show_web(ui);
+            return;
+        }
         let ctx = ui.ctx().clone();
         self.prepare_context(&ctx);
         self.poll_update_check();
@@ -493,13 +623,13 @@ impl HexaBitApp {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 self.settings_row(ui);
                 ui.add_space(8.0);
-                self.bit_matrix(ui);
+                self.bit_matrix(ui, &MatrixGeometry::DESKTOP, false);
                 ui.add_space(8.0);
                 self.value_fields(ui);
                 ui.add_space(8.0);
-                self.operations(ui);
+                self.operations(ui, false);
                 ui.add_space(8.0);
-                self.info(ui);
+                self.info(ui, false);
                 self.content_rect = ui.min_rect();
             });
         });
@@ -509,73 +639,86 @@ impl HexaBitApp {
     fn menu_bar(&mut self, ui: &mut Ui) {
         let t = self.t();
         egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button(t.menu_file, |ui| {
-                if let Some((layout, _)) = &self.installer {
-                    let place = t.place(layout.platform);
-                    if layout.is_installed() {
-                        if ui.button(fill(t.menu_remove_from, &[&place])).clicked() {
-                            self.confirm_remove = true;
-                        }
-                    } else {
-                        let hint = fill(t.menu_add_hint, &[&layout.program.display(), &place]);
-                        if ui
-                            .button(fill(t.menu_add_to, &[&place]))
-                            .on_hover_text(hint)
-                            .clicked()
-                        {
-                            self.add_to_app_menu();
-                        }
-                    }
-                    ui.separator();
-                }
-                if ui.button(t.menu_quit).clicked() {
-                    ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-                }
-            });
-
-            ui.menu_button(t.menu_view, |ui| {
-                ui.label(RichText::new(t.menu_language).strong());
-                for lang in Language::ALL {
-                    if ui
-                        .radio(self.settings.language == lang, lang.native_name())
-                        .clicked()
-                    {
-                        self.settings.language = lang;
-                    }
-                }
-                ui.separator();
-                ui.label(RichText::new(t.menu_theme).strong());
-                for (theme, label) in [
-                    (ThemePreference::System, t.theme_system),
-                    (ThemePreference::Light, t.theme_light),
-                    (ThemePreference::Dark, t.theme_dark),
-                ] {
-                    if ui.radio(self.settings.theme == theme, label).clicked() {
-                        self.settings.theme = theme;
-                        ui.ctx().set_theme(theme);
-                    }
-                }
-            });
-
-            ui.menu_button(t.menu_help, |ui| {
-                if ui.button(t.menu_github).clicked() {
-                    ui.ctx().open_url(OpenUrl::new_tab(update::REPOSITORY_URL));
-                }
-                if ui.button(t.menu_check_updates).clicked() {
-                    let ctx = ui.ctx().clone();
-                    self.start_update_check(&ctx);
-                }
-                ui.separator();
-                if ui.button(t.menu_about).clicked() {
-                    self.show_about = true;
-                }
-            });
-
+            ui.menu_button(t.menu_file, |ui| self.file_menu(ui));
+            ui.menu_button(t.menu_view, |ui| self.view_menu(ui));
+            ui.menu_button(t.menu_help, |ui| self.help_menu(ui));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 self.theme_toggle(ui);
                 ui.weak(format!("v{}", update::CURRENT_VERSION));
             });
         });
+    }
+
+    /// Whether the File menu has entries (in the browser it has none).
+    fn has_file_menu(&self) -> bool {
+        self.web.is_none() || self.installer.is_some()
+    }
+
+    fn file_menu(&mut self, ui: &mut Ui) {
+        let t = self.t();
+        if let Some((layout, _)) = &self.installer {
+            let place = t.place(layout.platform);
+            if layout.is_installed() {
+                if ui.button(fill(t.menu_remove_from, &[&place])).clicked() {
+                    self.confirm_remove = true;
+                }
+            } else {
+                let hint = fill(t.menu_add_hint, &[&layout.program.display(), &place]);
+                if ui
+                    .button(fill(t.menu_add_to, &[&place]))
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    self.add_to_app_menu();
+                }
+            }
+            ui.separator();
+        }
+        // A browser tab is closed by the browser.
+        if self.web.is_none() && ui.button(t.menu_quit).clicked() {
+            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
+
+    fn view_menu(&mut self, ui: &mut Ui) {
+        let t = self.t();
+        ui.label(RichText::new(t.menu_language).strong());
+        for lang in Language::ALL {
+            if ui
+                .radio(self.settings.language == lang, lang.native_name())
+                .clicked()
+            {
+                self.settings.language = lang;
+            }
+        }
+        ui.separator();
+        ui.label(RichText::new(t.menu_theme).strong());
+        for (theme, label) in [
+            (ThemePreference::System, t.theme_system),
+            (ThemePreference::Light, t.theme_light),
+            (ThemePreference::Dark, t.theme_dark),
+        ] {
+            if ui.radio(self.settings.theme == theme, label).clicked() {
+                self.settings.theme = theme;
+                ui.ctx().set_theme(theme);
+            }
+        }
+    }
+
+    fn help_menu(&mut self, ui: &mut Ui) {
+        let t = self.t();
+        if ui.button(t.menu_github).clicked() {
+            ui.ctx().open_url(OpenUrl::new_tab(update::REPOSITORY_URL));
+        }
+        // The web version is updated by its service worker.
+        if self.web.is_none() && ui.button(t.menu_check_updates).clicked() {
+            let ctx = ui.ctx().clone();
+            self.start_update_check(&ctx);
+        }
+        ui.separator();
+        if ui.button(t.menu_about).clicked() {
+            self.show_about = true;
+        }
     }
 
     /// One button that cycles through follow system → light → dark.
@@ -597,42 +740,52 @@ impl HexaBitApp {
     }
 
     fn settings_row(&mut self, ui: &mut Ui) {
-        let t = self.t();
         ui.horizontal(|ui| {
-            ui.label(t.bit_width);
-            let mut width = self.settings.value.width();
-            for w in BitWidth::ALL {
-                ui.selectable_value(&mut width, w, w.label());
-            }
-            if width != self.settings.value.width() {
-                self.settings.value.set_width(width);
-                self.refresh_fields(None);
-            }
-
+            self.bit_width_choice(ui);
             ui.add_space(24.0);
-            ui.label(t.signedness);
-            let mut signedness = self.settings.value.signedness();
-            ui.radio_value(&mut signedness, Signedness::Unsigned, t.unsigned);
-            ui.radio_value(&mut signedness, Signedness::Signed, t.signed);
-            if signedness != self.settings.value.signedness() {
-                self.settings.value.set_signedness(signedness);
-                self.refresh_fields(None);
-            }
+            self.sign_choice(ui);
         });
     }
 
-    /// 2 rows × 4 byte groups. Every group and every cell has a fixed size, so
-    /// all frames line up regardless of label widths.
-    fn bit_matrix(&mut self, ui: &mut Ui) {
+    fn bit_width_choice(&mut self, ui: &mut Ui) {
+        let t = self.t();
+        ui.label(t.bit_width);
+        let mut width = self.settings.value.width();
+        for w in BitWidth::ALL {
+            ui.selectable_value(&mut width, w, w.label());
+        }
+        if width != self.settings.value.width() {
+            self.settings.value.set_width(width);
+            self.refresh_fields(None);
+        }
+    }
+
+    fn sign_choice(&mut self, ui: &mut Ui) {
+        let t = self.t();
+        ui.label(t.signedness);
+        let mut signedness = self.settings.value.signedness();
+        ui.radio_value(&mut signedness, Signedness::Unsigned, t.unsigned);
+        ui.radio_value(&mut signedness, Signedness::Signed, t.signed);
+        if signedness != self.settings.value.signedness() {
+            self.settings.value.set_signedness(signedness);
+            self.refresh_fields(None);
+        }
+    }
+
+    /// Byte groups in rows (desktop: 2 rows × 4). Every group and every cell
+    /// has a fixed size, so all frames line up regardless of label widths.
+    /// `hide_unused`: leave out the bytes above the bit width instead of
+    /// greying them out.
+    fn bit_matrix(&mut self, ui: &mut Ui, g: &MatrixGeometry, hide_unused: bool) {
         let mut toggled = None;
         let mut width: f32 = 0.0;
-        for row in [1u32, 0] {
+        let bits = self.settings.value.width().bits();
+        for row in layout::byte_rows(bits, g.bytes_per_row, hide_unused) {
             let row_rect = ui
                 .horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = GROUP_GAP;
-                    for byte in (0..4).rev() {
-                        let low = (row * 4 + byte) * 8;
-                        if let Some(bit) = self.bit_group(ui, low) {
+                    ui.spacing_mut().item_spacing.x = g.group_gap;
+                    for byte in row {
+                        if let Some(bit) = self.bit_group(ui, byte * 8, g) {
                             toggled = Some(bit);
                         }
                     }
@@ -649,23 +802,23 @@ impl HexaBitApp {
     }
 
     /// One byte (bits `low+7` … `low`). Returns the clicked bit, if any.
-    fn bit_group(&self, ui: &mut Ui, low: u32) -> Option<u32> {
+    fn bit_group(&self, ui: &mut Ui, low: u32, g: &MatrixGeometry) -> Option<u32> {
         let high = low + 7;
         let mut clicked = None;
         Frame::group(ui.style())
-            .inner_margin(Margin::same(GROUP_MARGIN))
+            .inner_margin(Margin::same(g.group_margin as i8))
             .show(ui, |ui| {
-                ui.set_width(GROUP_INNER_WIDTH);
+                ui.set_width(g.group_inner_width());
                 ui.vertical(|ui| {
                     ui.label(RichText::new(format!("Bit {high} – {low}")).small());
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = CELL_GAP;
+                        ui.spacing_mut().item_spacing.x = g.cell_gap;
                         for bit in (low..=high).rev() {
-                            if self.bit_cell(ui, bit) {
+                            if self.bit_cell(ui, bit, g) {
                                 clicked = Some(bit);
                             }
                             if bit == low + 4 {
-                                ui.add_space(NIBBLE_GAP);
+                                ui.add_space(g.nibble_gap);
                             }
                         }
                     });
@@ -675,7 +828,7 @@ impl HexaBitApp {
     }
 
     /// A single bit: its index on top, below a toggle showing 0/1.
-    fn bit_cell(&self, ui: &mut Ui, bit: u32) -> bool {
+    fn bit_cell(&self, ui: &mut Ui, bit: u32, g: &MatrixGeometry) -> bool {
         let enabled = bit < self.settings.value.width().bits();
         let on = self.settings.value.bit(bit);
         let hint = fill(self.t().bit_hint, &[&bit]);
@@ -685,13 +838,20 @@ impl HexaBitApp {
             ui.spacing_mut().button_padding = Vec2::ZERO;
             ui.spacing_mut().item_spacing.y = 2.0;
             let index = RichText::new(bit.to_string())
-                .font(FontId::monospace(9.0))
+                .font(FontId::monospace(g.index_font_size))
                 .weak();
-            ui.add_sized(vec2(CELL_WIDTH, 12.0), egui::Label::new(index));
-            let text = RichText::new(if on { "1" } else { "0" }).font(FontId::monospace(14.0));
+            ui.add_sized(
+                vec2(g.cell_width, g.index_font_size + 3.0),
+                egui::Label::new(index),
+            );
+            let text =
+                RichText::new(if on { "1" } else { "0" }).font(FontId::monospace(g.bit_font_size));
             let response = ui
                 .add_enabled_ui(enabled, |ui| {
-                    ui.add_sized(vec2(CELL_WIDTH, 22.0), Button::selectable(on, text))
+                    ui.add_sized(
+                        vec2(g.cell_width, g.cell_height),
+                        Button::selectable(on, text),
+                    )
                 })
                 .inner
                 .on_hover_text(hint);
@@ -791,11 +951,12 @@ impl HexaBitApp {
         }
     }
 
-    fn operations(&mut self, ui: &mut Ui) {
+    /// Operation buttons; `wrap`: continue on the next line if too narrow.
+    fn operations(&mut self, ui: &mut Ui, wrap: bool) {
         let t = self.t();
         let value = &mut self.settings.value;
         let mut changed = true;
-        ui.horizontal(|ui| {
+        wrapped_row(ui, wrap, |ui| {
             ui.label(t.operations);
             if ui.button("NOT").on_hover_text(t.op_not_hint).clicked() {
                 value.not();
@@ -830,12 +991,12 @@ impl HexaBitApp {
     /// can have an error, since leaving a field discards invalid input),
     /// otherwise range, set bits and alternative interpretations.
     /// Always exactly one line, so the content height never changes.
-    fn info(&self, ui: &mut Ui) {
+    fn info(&self, ui: &mut Ui, wrap: bool) {
         let t = self.t();
         let error = Radix::ALL
             .iter()
             .find_map(|r| self.field_error(*r).map(|e| (*r, e)));
-        ui.horizontal(|ui| {
+        wrapped_row(ui, wrap, |ui| {
             if let Some((radix, message)) = error {
                 ui.colored_label(
                     ui.visuals().error_fg_color,
@@ -1064,7 +1225,7 @@ impl HexaBitApp {
 
 impl eframe::App for HexaBitApp {
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
-        if self.auto_scale {
+        if self.auto_scale && self.web.is_none() {
             window_aspect::install(frame);
         }
         self.show(ui);
@@ -1079,6 +1240,23 @@ impl eframe::App for HexaBitApp {
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
         visuals.panel_fill.to_normalized_gamma_f32()
     }
+}
+
+/// A row of widgets, continued on the next line if `wrap` and too narrow.
+fn wrapped_row(ui: &mut Ui, wrap: bool, add_contents: impl FnOnce(&mut Ui)) {
+    if wrap {
+        ui.horizontal_wrapped(add_contents);
+    } else {
+        ui.horizontal(add_contents);
+    }
+}
+
+/// The online check of the desktop app; the web version has none.
+fn default_update_checker() -> UpdateResult {
+    #[cfg(not(target_arch = "wasm32"))]
+    return update::check_for_updates();
+    #[cfg(target_arch = "wasm32")]
+    return Err(UpdateError::Aborted);
 }
 
 /// Initial window size and minimum size (refined once the content is measured).

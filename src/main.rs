@@ -1,10 +1,10 @@
 // Release builds on Windows: do not open a console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use eframe::egui;
-use hexabit::app::{APP_NAME, HexaBitApp, window_sizes};
+use hexabit::app::{APP_NAME, HexaBitApp};
 
 /// The app was called "HexBinCalc" up to 1.0.1: take over its settings once.
+#[cfg(not(target_arch = "wasm32"))]
 fn migrate_old_settings() {
     let (Some(old), Some(new)) = (
         eframe::storage_dir("HexBinCalc"),
@@ -18,9 +18,11 @@ fn migrate_old_settings() {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
+    use eframe::egui;
     migrate_old_settings();
-    let (size, min_size) = window_sizes();
+    let (size, min_size) = hexabit::app::window_sizes();
     let viewport = egui::ViewportBuilder::default()
         // Just the name: the version is shown at the right of the menu bar.
         .with_title(APP_NAME)
@@ -49,4 +51,28 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| Ok(Box::new(HexaBitApp::new(cc)))),
     )
+}
+
+/// Web version: runs in the canvas `hexabit_canvas` of `index.html`.
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    use eframe::wasm_bindgen::JsCast as _;
+    wasm_bindgen_futures::spawn_local(async {
+        let canvas = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("hexabit_canvas"))
+            .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+            .expect("index.html contains the canvas");
+        let result = eframe::WebRunner::new()
+            .start(
+                canvas,
+                eframe::WebOptions::default(),
+                Box::new(|cc| Ok(Box::new(HexaBitApp::new(cc)))),
+            )
+            .await;
+        let error = result
+            .err()
+            .map(|e| format!("{APP_NAME} could not start: {e:?}"));
+        hexabit::web::finish_loading(error.as_deref());
+    });
 }

@@ -23,6 +23,7 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
 
 Invoke-Step 'Check formatting' { cargo fmt --all -- --check }
 Invoke-Step 'Clippy (lints)'      { cargo clippy --all-targets -- -D warnings }
+Invoke-Step 'Clippy (web/wasm)'   { cargo clippy --target wasm32-unknown-unknown -- -D warnings }
 Invoke-Step 'Release build'       { cargo build --release }
 Invoke-Step 'Tests'               { cargo test }
 if ($Screenshots) {

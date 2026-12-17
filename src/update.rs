@@ -1,6 +1,7 @@
 //! Checks for new versions via the GitHub releases API.
-
-use std::time::Duration;
+//!
+//! The web version does not query GitHub: it is updated by its service
+//! worker (see `web/sw.js`). Version and links are shared by both.
 
 /// Currently installed version (from `Cargo.toml`).
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -118,7 +119,10 @@ pub fn evaluate_release_json(json: &str, current: &str) -> UpdateResult {
 }
 
 /// Queries the latest version online (blocking – call from a background thread).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn check_for_updates() -> UpdateResult {
+    use std::time::Duration;
+
     let (owner, repo) = github_owner_repo(REPOSITORY_URL)
         .ok_or_else(|| UpdateError::NoRepository(REPOSITORY_URL.to_string()))?;
 

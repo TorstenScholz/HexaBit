@@ -1,6 +1,6 @@
 [package]
 name = "hexabit"
-version = "1.0.6"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Converts between decimal, hexadecimal, binary and octal (signed/unsigned, 8–64 bit)"
@@ -13,18 +13,28 @@ publish = false
 
 [dependencies]
 # OpenGL renderer (glow) instead of wgpu: smaller binary, far less memory.
-eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "wayland", "x11", "glow", "persistence"] }
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "glow", "persistence"] }
 # Bundled emoji fonts so icons look the same on every system.
 egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
-raw-window-handle = "0.6"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+
+# Desktop only: window handling, system language and the online update check.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["wayland", "x11"] }
+raw-window-handle = "0.6"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 sys-locale = "0.3.2"
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 # Only for winit's default features (e.g. Wayland window decorations on Linux),
 # which would otherwise be missing because of `default-features = false` on eframe.
 winit = "0.30.13"
+
+# Web version (PWA, built with Trunk).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["CssStyleDeclaration", "Document", "Element", "HtmlCanvasElement", "HtmlElement", "MediaQueryList", "Navigator", "Window"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["eframe", "snapshot", "wgpu"] }

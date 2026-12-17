@@ -12,6 +12,7 @@ step() {
 
 step "Check formatting"    cargo fmt --all -- --check
 step "Clippy (lints)"      cargo clippy --all-targets -- -D warnings
+step "Clippy (web/wasm)"   cargo clippy --target wasm32-unknown-unknown -- -D warnings
 step "Release build"       cargo build --release
 step "Tests"               cargo test
 if [ "${1:-}" = "--screenshots" ]; then
