@@ -4,10 +4,20 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Weekly, so that newly published vulnerabilities in dependencies show up
+  # even when nothing is pushed.
+  schedule:
+    - cron: "0 6 * * 1"
+
+# Read-only token: CI never needs to change anything in the repository.
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
+# Actions are pinned to full commit hashes (the comment names the version), so
+# that a moved or compromised tag cannot change what runs here.
 jobs:
   build-and-test:
     name: Build & Test (${{ matrix.os }})
@@ -17,13 +27,16 @@ jobs:
         os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Linux dependencies
         if: runner.os == 'Linux'
@@ -42,3 +55,23 @@ jobs:
 
       - name: Tests
         run: cargo test
+
+  audit:
+    name: Security audit and licenses
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-audit,cargo-about
+
+      # Known vulnerabilities in dependencies (RustSec advisory database).
+      - name: cargo audit
+        run: cargo audit
+
+      # Fails if a dependency uses a license that is not accepted in about.toml.
+      - name: Third-party licenses
+        run: cargo about generate --fail about.hbs -o THIRD_PARTY_LICENSES.txt

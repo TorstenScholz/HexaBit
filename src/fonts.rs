@@ -12,7 +12,7 @@ pub const UI_FONT_NAME: &str = "InterTight";
 pub const MONO_FONT_NAME: &str = "MartianMono";
 
 static INTER_TIGHT: &[u8] = include_bytes!("../assets/fonts/InterTight-Regular.ttf");
-static MARTIAN_MONO: &[u8] = include_bytes!("../assets/fonts/MartianMonoNerdFontMono-Regular.ttf");
+static MARTIAN_MONO: &[u8] = include_bytes!("../assets/fonts/MartianMono-Regular.ttf");
 
 /// Registers Inter Tight as the preferred proportional font and Martian Mono as the
 /// preferred monospace font. egui's bundled fonts stay as fallbacks (e.g. for

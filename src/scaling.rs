@@ -46,11 +46,16 @@ pub fn startup_window_size(saved: Option<Vec2>, design: Vec2, monitor: Option<Ve
     size
 }
 
-/// Adjusts the zoom factor of `ctx` so that `design` fits the window.
-pub fn apply(ctx: &egui::Context, design: Vec2) {
+/// Zoom factor at which `design` fits the current window of `ctx`.
+pub fn target_zoom(ctx: &egui::Context, design: Vec2) -> f32 {
     let native = ctx.native_pixels_per_point().unwrap_or(1.0);
     let physical = ctx.content_rect().size() * ctx.pixels_per_point();
-    let zoom = zoom_for(physical, native, design);
+    zoom_for(physical, native, design)
+}
+
+/// Adjusts the zoom factor of `ctx` so that `design` fits the window.
+pub fn apply(ctx: &egui::Context, design: Vec2) {
+    let zoom = target_zoom(ctx, design);
     // Small threshold against jitter caused by rounding to whole pixels.
     if (ctx.zoom_factor() - zoom).abs() > 0.005 {
         ctx.set_zoom_factor(zoom);

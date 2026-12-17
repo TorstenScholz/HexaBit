@@ -1,13 +1,15 @@
 [package]
 name = "hexabit"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2024"
 rust-version = "1.95"
 description = "Converts between decimal, hexadecimal, binary and octal (signed/unsigned, 8–64 bit)"
 # Used for the documentation link and the update check.
-repository = "https://github.com/OWNER/HexaBit"
+repository = "https://github.com/TorstenScholz/HexaBit"
 readme = "README.md"
 license = "GPL-3.0-or-later"
+# Distributed as a program via GitHub releases, not on crates.io.
+publish = false
 
 [dependencies]
 # OpenGL renderer (glow) instead of wgpu: smaller binary, far less memory.

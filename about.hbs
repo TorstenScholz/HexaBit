@@ -1,0 +1,27 @@
+HexaBit – licenses of third-party components
+=============================================
+
+HexaBit itself is licensed under the GNU General Public License v3.0 or later
+(see LICENSE). It contains the following third-party components, which are
+used under their own licenses.
+
+Fonts embedded in HexaBit (SIL Open Font License 1.1, see the *-OFL.txt files):
+  - Inter Tight – Copyright 2022 The Inter Project Authors
+  - Martian Mono – Copyright 2021 The Martian Mono Project Authors
+
+Rust crates – overview:
+{{#each overview}}
+  - {{{name}}}: {{count}} crate(s)
+{{/each}}
+
+{{#each licenses}}
+------------------------------------------------------------------------------
+{{{name}}} ({{id}})
+Used by:
+{{#each used_by}}
+  - {{crate.name}} {{crate.version}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

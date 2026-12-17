@@ -623,6 +623,20 @@ fn file_menu_adds_to_and_removes_from_the_application_menu() {
         open_menu(&mut h, t.menu_file);
         assert!(h.query_by_label(&fill(t.menu_add_to, &[&place])).is_none());
         click(&mut h, &fill(t.menu_remove_from, &[&place]));
+
+        // removal asks first – Cancel keeps everything as it is
+        assert!(h.state().is_remove_confirmation_open());
+        h.get_by_label(&fill(t.install_remove_confirm, &[&place]));
+        click(&mut h, t.cancel);
+        assert!(!h.state().is_remove_confirmation_open());
+        assert!(!h.state().is_install_dialog_open());
+        assert!(layout.is_installed());
+
+        // confirming removes the entry
+        open_menu(&mut h, t.menu_file);
+        click(&mut h, &fill(t.menu_remove_from, &[&place]));
+        click(&mut h, t.install_remove_button);
+        assert!(!h.state().is_remove_confirmation_open());
         h.get_by_label(&fill(t.install_removed, &[&place]));
         assert!(!layout.is_installed());
         assert!(!layout.program.exists());

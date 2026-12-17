@@ -38,9 +38,10 @@ fn main() -> eframe::Result {
         viewport,
         // OpenGL needs far less memory than wgpu for an app this small.
         renderer: eframe::Renderer::Glow,
-        // Always start with the window fitted to the content (equal margins)
-        // instead of restoring an older, arbitrary window size.
-        persist_window: false,
+        // Restore the last window position (eframe also moves the window back
+        // onto a monitor if that one is gone). The size is checked by the app
+        // itself at start, see `scaling::startup_window_size`.
+        persist_window: true,
         ..Default::default()
     };
     eframe::run_native(

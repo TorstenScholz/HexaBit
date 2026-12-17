@@ -22,6 +22,10 @@ pub const BINARY_NAME: &str = "hexabit";
 const ICON_256: &[u8] = include_bytes!("../assets/icon/hexabit-256.png");
 const ICON_512: &[u8] = include_bytes!("../assets/icon/hexabit-512.png");
 const DESCRIPTION: &str = "Converts between decimal, hexadecimal, binary and octal";
+/// macOS bundle identifier – also used to recognise our own bundle.
+pub const BUNDLE_ID: &str = "io.github.torstenscholz.hexabit";
+/// Windows: file next to the program copy that marks the folder as ours.
+const MARKER_FILE: &str = "hexabit.installed";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -66,6 +70,8 @@ pub enum Removal {
     /// The menu entry is gone; the program copy is in use (Windows) and is
     /// deleted as soon as the app is closed.
     ProgramDeletedOnExit,
+    /// An entry exists, but it was not created by HexaBit – nothing was removed.
+    NotOurs,
 }
 
 impl Layout {
@@ -135,11 +141,49 @@ impl Layout {
     pub fn is_installed(&self) -> bool {
         self.entry.exists()
     }
+
+    /// Whether the existing installation was created by HexaBit, so that it
+    /// may be overwritten or deleted. Protects a foreign program or bundle
+    /// that happens to use the same name.
+    pub fn is_ours(&self) -> bool {
+        match self.platform {
+            Platform::Windows => self.marker().is_some_and(|m| m.is_file()),
+            Platform::Linux => std::fs::read_to_string(&self.entry).is_ok_and(|entry| {
+                entry.contains(&format!("\nExec={}\n", exec_quote(&self.program)))
+                    && entry.contains(&format!("\nStartupWMClass={BINARY_NAME}\n"))
+            }),
+            Platform::MacOs => std::fs::read_to_string(self.entry.join("Contents/Info.plist"))
+                .is_ok_and(|plist| plist.contains(&format!("<string>{BUNDLE_ID}</string>"))),
+        }
+    }
+
+    /// Windows marker file (see [`MARKER_FILE`]).
+    fn marker(&self) -> Option<PathBuf> {
+        (self.platform == Platform::Windows)
+            .then(|| self.program.parent().map(|dir| dir.join(MARKER_FILE)))
+            .flatten()
+    }
 }
 
 /// Copies `source` (normally the running executable) to its permanent place
 /// and creates the menu entry.
 pub fn add(layout: &Layout, source: &Path) -> io::Result<()> {
+    // Never overwrite a foreign program or bundle of the same name.
+    let occupied = layout.program.exists() || layout.entry.exists();
+    if occupied && !layout.is_ours() && !same_file(source, &layout.program) {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!(
+                "{} already exists and was not created by {APP_NAME}",
+                if layout.entry.exists() {
+                    &layout.entry
+                } else {
+                    &layout.program
+                }
+                .display()
+            ),
+        ));
+    }
     if let Some(dir) = layout.program.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -154,7 +198,12 @@ pub fn add(layout: &Layout, source: &Path) -> io::Result<()> {
     }
 
     match layout.platform {
-        Platform::Windows => create_shortcut(layout)?,
+        Platform::Windows => {
+            if let Some(marker) = layout.marker() {
+                write_file(&marker, format!("{APP_NAME}\n").as_bytes())?;
+            }
+            create_shortcut(layout)?;
+        }
         Platform::Linux => {
             let icon = layout.icon.as_ref().expect("Linux layout has an icon");
             write_file(icon, ICON_256)?;
@@ -176,6 +225,14 @@ pub fn add(layout: &Layout, source: &Path) -> io::Result<()> {
 /// Removes the menu entry and the program copy. `running` is the executable
 /// of the running app.
 pub fn remove(layout: &Layout, running: &Path) -> io::Result<Removal> {
+    if !layout.is_ours() {
+        // Nothing of ours to remove – but never touch someone else's entry.
+        return Ok(if layout.is_installed() {
+            Removal::NotOurs
+        } else {
+            Removal::Done
+        });
+    }
     let running_copy = same_file(running, &layout.program);
     match layout.platform {
         Platform::MacOs => {
@@ -194,13 +251,19 @@ pub fn remove(layout: &Layout, running: &Path) -> io::Result<Removal> {
         }
         Platform::Windows => {
             remove_if_exists(&layout.entry, |p| std::fs::remove_file(p))?;
+            let remove_marker = || match layout.marker() {
+                Some(marker) => remove_if_exists(&marker, |p| std::fs::remove_file(p)),
+                None => Ok(()),
+            };
             match remove_if_exists(&layout.program, |p| std::fs::remove_file(p)) {
                 Ok(()) => {
+                    remove_marker()?;
                     remove_program_dir(layout);
                     Ok(Removal::Done)
                 }
                 // A running executable cannot be deleted on Windows.
                 Err(_) if running_copy => {
+                    remove_marker()?;
                     delete_after_exit(layout)?;
                     Ok(Removal::ProgramDeletedOnExit)
                 }
@@ -331,7 +394,7 @@ pub fn info_plist() -> String {
 <dict>
     <key>CFBundleName</key><string>{APP_NAME}</string>
     <key>CFBundleDisplayName</key><string>{APP_NAME}</string>
-    <key>CFBundleIdentifier</key><string>io.github.hexabit</string>
+    <key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>
     <key>CFBundleExecutable</key><string>{BINARY_NAME}</string>
     <key>CFBundleIconFile</key><string>{BINARY_NAME}</string>
     <key>CFBundlePackageType</key><string>APPL</string>
@@ -536,6 +599,57 @@ mod tests {
         assert_eq!(remove(&layout, Path::new("x")).unwrap(), Removal::Done);
     }
 
+    #[test]
+    fn foreign_entries_are_neither_removed_nor_overwritten() {
+        let scratch = Scratch::new("foreign");
+        let source = fake_program(&scratch.0);
+        let root = scratch.0.clone();
+        let env = move |name: &str| match name {
+            "LOCALAPPDATA" => Some(root.join("Local")),
+            "APPDATA" => Some(root.join("Roaming")),
+            _ => None,
+        };
+        for platform in [Platform::Linux, Platform::MacOs, Platform::Windows] {
+            let layout = Layout::for_platform(platform, &scratch.0, &env).unwrap();
+            // Another program of the same name, installed by someone else.
+            write_file(&layout.program, b"foreign program").unwrap();
+            if platform == Platform::MacOs {
+                write_file(
+                    &layout.entry.join("Contents/Info.plist"),
+                    b"<string>com.example.other</string>",
+                )
+                .unwrap();
+            } else {
+                write_file(&layout.entry, b"foreign entry").unwrap();
+            }
+            assert!(layout.is_installed(), "{platform:?}");
+            assert!(!layout.is_ours(), "{platform:?}");
+
+            assert_eq!(remove(&layout, &source).unwrap(), Removal::NotOurs);
+            assert!(layout.entry.exists(), "{platform:?}");
+            let err = add(&layout, &source).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::AlreadyExists, "{platform:?}");
+            assert_eq!(
+                std::fs::read(&layout.program).unwrap(),
+                b"foreign program",
+                "{platform:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn own_installations_are_recognised() {
+        let scratch = Scratch::new("ours");
+        let source = fake_program(&scratch.0);
+        for platform in [Platform::Linux, Platform::MacOs] {
+            let layout = Layout::for_platform(platform, &scratch.0, no_env).unwrap();
+            assert!(!layout.is_ours());
+            add(&layout, &source).unwrap();
+            assert!(layout.is_ours(), "{platform:?}");
+            assert!(info_plist().contains(BUNDLE_ID));
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn windows_add_and_remove() {
@@ -551,6 +665,7 @@ mod tests {
 
         add(&layout, &source).unwrap();
         assert!(layout.is_installed());
+        assert!(layout.is_ours());
         assert_eq!(std::fs::read(&layout.program).unwrap(), b"program");
         // a shell link starts with its header size (0x4C)
         assert_eq!(

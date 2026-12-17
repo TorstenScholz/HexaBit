@@ -92,6 +92,7 @@ texts! {
     place_windows, place_linux, place_macos,
     install_added, install_location, install_removed, install_removed_on_exit,
     install_add_failed, install_remove_failed,
+    install_remove_confirm, install_remove_button, install_not_ours, cancel,
     // main window
     bit_width, signedness, unsigned, signed,
     dec, hex, bin, oct,
@@ -167,6 +168,10 @@ pub static EN: Texts = Texts {
     install_removed_on_exit: "HexaBit has been removed from the {0}. The program file will be deleted when you close HexaBit.",
     install_add_failed: "⚠ HexaBit could not be added to the {0}: {1}",
     install_remove_failed: "⚠ HexaBit could not be removed from the {0}: {1}",
+    install_remove_confirm: "Do you really want to remove HexaBit from the {0}?",
+    install_remove_button: "Remove",
+    install_not_ours: "⚠ The existing entry in the {0} was not created by HexaBit, so nothing was removed.",
+    cancel: "Cancel",
 
     bit_width: "Bit width:",
     signedness: "Sign:",
@@ -252,6 +257,10 @@ pub static DE: Texts = Texts {
     install_removed_on_exit: "HexaBit wurde aus dem {0} entfernt. Die Programmdatei wird gelöscht, sobald Sie HexaBit beenden.",
     install_add_failed: "⚠ HexaBit konnte nicht zum {0} hinzugefügt werden: {1}",
     install_remove_failed: "⚠ HexaBit konnte nicht aus dem {0} entfernt werden: {1}",
+    install_remove_confirm: "Möchten Sie HexaBit wirklich aus dem {0} entfernen?",
+    install_remove_button: "Entfernen",
+    install_not_ours: "⚠ Der vorhandene Eintrag im {0} stammt nicht von HexaBit – es wurde nichts entfernt.",
+    cancel: "Abbrechen",
 
     bit_width: "Anzahl Bits:",
     signedness: "Vorzeichen:",

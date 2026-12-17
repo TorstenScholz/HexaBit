@@ -27,9 +27,9 @@ The same credit appears in the app under *Help → About HexaBit*. HexaBit conta
 | **Extra info** | Value range, number of set bits, IEEE 754 float value (32/64 bit) and ASCII character (8 bit) |
 | **Language** | English or German (*View → Language*). The default follows the operating system language. |
 | **Theme** | Follow system, light or dark – via the toggle at the far right of the menu bar (💻 → ☀ → 🌙) or *View → Theme* |
-| **Window** | The first start opens the window exactly as large as the content, with the same margin on all sides. Afterwards the app remembers the last window size. |
-| **Scaling** | The whole interface scales with the window size and adapts to changes of the display resolution or scaling factor. Resizing keeps the aspect ratio, so the margins stay even: on Windows live while dragging, on Linux and macOS the window snaps to it after resizing. The window cannot be made smaller than its content. |
-| **Remembers** | the last value, bit width and sign, the language, the theme and the window size |
+| **Window** | The first start opens the window exactly as large as the content, with the same margin on all sides. Afterwards the app remembers the last window position and size. |
+| **Scaling** | The whole interface scales with the window size and adapts to changes of the display resolution or scaling factor. Resizing keeps the aspect ratio, so the margins stay even: on Windows live while dragging, on Linux and macOS the window snaps to it after resizing. The window cannot be made smaller than its content. While dragging, the finished image is only scaled, so resizing stays smooth; once you stop, it is redrawn sharply. |
+| **Remembers** | the last value, bit width and sign, the language, the theme and the window position and size |
 | **Start menu** | *File → Add to Start menu* (Linux: application menu, macOS: Applications folder) keeps the app permanently – see [Try it first, keep it later](#try-it-first-keep-it-later) |
 | **Help menu** | Link to the project on GitHub, update check and about dialog; the installed version is shown at the right of the menu bar |
 | **Fonts** | [Inter Tight](https://github.com/rsms/inter-tight) Regular for the interface, [Martian Mono](https://github.com/evilmartians/mono) for the number fields and the bit matrix |
@@ -72,14 +72,38 @@ Reducing the bit width, on the other hand, deliberately cuts off the upper bits 
 
 ## Download and installation
 
-Ready-to-use builds for all platforms are on the repository's **Releases** page.
+Ready-to-use builds for all platforms are on the [**Releases** page](https://github.com/TorstenScholz/HexaBit/releases).
 Unpack the archive and start the program; no installation is needed
 (you can still [add it to the Start menu](#try-it-first-keep-it-later) later):
 
 - **Windows:** `hexabit.exe`
 - **Linux:** `hexabit` (run `chmod +x hexabit` first if needed)
-- **macOS:** `hexabit` (Apple Silicon: `aarch64-apple-darwin`, Intel: `x86_64-apple-darwin`).
-  Gatekeeper may warn on the first start. In that case, right-click the file in Finder and choose *Open*.
+- **macOS:** `hexabit` (Apple Silicon: `aarch64-apple-darwin`, Intel: `x86_64-apple-darwin`)
+
+Each archive also contains the license texts (`LICENSE`, `THIRD_PARTY_LICENSES.txt`, `*-OFL.txt`).
+
+### Security warning on the first start
+
+HexaBit is not code-signed (a signing certificate costs money every year, HexaBit is free).
+Your system therefore warns once before the first start – that is expected:
+
+- **Windows (SmartScreen):** *Windows protected your PC* → click **More info** → **Run anyway**.
+- **macOS (Gatekeeper):** *“hexabit” cannot be opened* → open **System Settings → Privacy & Security**,
+  scroll down and click **Open Anyway** (on older macOS: right-click the file in Finder → *Open*).
+  Alternatively in the Terminal: `xattr -d com.apple.quarantine hexabit`.
+- **Linux:** no warning; just make the file executable (see above).
+
+### Checking a download
+
+Every release contains a file `SHA256SUMS` with the checksums of all archives, and GitHub stores a
+signed proof that the archives were built from this repository by its release workflow:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing                                  # Linux (macOS: shasum -a 256 -c …)
+gh attestation verify hexabit-v1.0.2-x86_64-pc-windows-msvc.zip --repo TorstenScholz/HexaBit
+```
+
+On Windows (PowerShell): `Get-FileHash hexabit-….zip` and compare the value with the one in `SHA256SUMS`.
 
 ### Try it first, keep it later
 
@@ -96,11 +120,20 @@ Afterwards you can start it from the menu like any other app, and the downloaded
 | Linux | *File → Add to application menu* | `~/.local/bin/hexabit`, plus `~/.local/share/applications/hexabit.desktop` and the icon |
 | macOS | *File → Add to Applications folder* | the app bundle `~/Applications/HexaBit.app` (shows up in Launchpad) |
 
-The same menu then offers **Remove from Start menu**, which deletes the menu entry and the program copy again.
+The same menu then offers **Remove from Start menu**, which – after a confirmation – deletes the menu entry and the program copy again.
+HexaBit only ever deletes what it created itself: if another program of the same name occupies these places, it is left untouched.
 If you remove it from the copy that is currently running, Windows deletes the program file as soon as you close HexaBit.
 To update a kept copy, start the new version from the download, remove the old entry and add it again.
 
 *Help → Check for updates* tells you whether a newer version has been published.
+
+### Privacy
+
+HexaBit works completely offline and collects no data – no telemetry, no tracking, no account.
+The only network access is *Help → Check for updates*, and only when you click it: HexaBit then asks the
+GitHub API for the latest release. As with any web request, GitHub sees your IP address
+(see the [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)).
+Nothing is downloaded or installed automatically.
 
 Settings are stored per user (settings of the former name *HexBinCalc* are taken over automatically): `%APPDATA%\HexaBit\data` on Windows, `~/.local/share/hexabit` on Linux and `~/Library/Application Support/HexaBit` on macOS.
 
@@ -154,11 +187,12 @@ cargo fmt --all
 |---|---|---|
 | **Unit tests** | `src/convert.rs`, `src/update.rs`, `src/i18n.rs`, `src/scaling.rs`, `src/window_aspect.rs`, `src/install.rs` | Value ranges of all bit widths, boundaries and overflow (e.g. 255/256 at 8 bit), two's complement, prefixes and separators, invalid characters, formatting, bit operations, byte swap, IEEE 754, version comparison (numeric, not lexical: `0.10.0` > `0.9.0`), parsing the release response, completeness of both languages with matching placeholders, locale detection, zoom calculation for window sizes and display scaling factors, keeping the aspect ratio and minimum size while resizing (all borders and corners), menu entry paths per system, Linux `.desktop` and macOS bundle files, adding and removing (also from the installed copy itself) |
 | **Property tests** ([proptest](https://github.com/proptest-rs/proptest)) | `src/convert.rs` | For thousands of random values: format → parse gives back the same value (all number systems, widths and signs). Results agree with Rust's `i8`…`i64`/`u8`…`u64`. NOT, byte swap and negation applied twice cancel out, and arbitrary input never panics. |
-| **UI tests** ([egui_kittest](https://github.com/emilk/egui/tree/main/crates/egui_kittest)) | `tests/ui.rs` | Drive the real interface without a window: typing, clicking bits, switching bit width and sign, errors, operations, **alignment of the bit matrix**, switching languages, applying and tracking the theme, **saving and restoring settings**, adding to and removing from the Start menu, help menu, about dialog with credits, update dialog (with a simulated response instead of network access) |
+| **UI tests** ([egui_kittest](https://github.com/emilk/egui/tree/main/crates/egui_kittest)) | `tests/ui.rs` | Drive the real interface without a window: typing, clicking bits, switching bit width and sign, errors, operations, **alignment of the bit matrix**, switching languages, applying and tracking the theme, **saving and restoring settings**, adding to and removing from the Start menu (including the confirmation with Cancel), help menu, about dialog with credits, update dialog (with a simulated response instead of network access) |
 | **Icon** | `tests/icons.rs` | Checks the window icon (PNG) and the Windows icon (all ICO sizes). After changing `assets/icon/hexabit.svg`, regenerate the files with `cargo test --test icons -- --ignored` |
 | **Screenshots** | `tests/screenshots.rs` | Generates the images in `docs/screenshots/`. Needs a GPU or software renderer, so it only runs on request: `cargo test --test screenshots -- --ignored` |
 
 In addition, GitHub Actions runs formatting, Clippy, build and tests on Windows, Linux and macOS for every push (`.github/workflows/ci.yml`).
+Once a week and on every push it also checks the dependencies for known vulnerabilities (`cargo audit`) and for licenses that are not accepted in `about.toml` (`cargo about`).
 
 ## Publishing a new version
 
@@ -168,7 +202,8 @@ In addition, GitHub Actions runs formatting, Clippy, build and tests on Windows,
    git tag v1.0.0
    git push origin main --tags
    ```
-3. The workflow `.github/workflows/release.yml` tests and builds the app for Windows, Linux and macOS (Intel and Apple Silicon) and creates a GitHub release.
+3. The workflow `.github/workflows/release.yml` tests and builds the app for Windows, Linux and macOS (Intel and Apple Silicon) and creates a GitHub release
+   with the archives (program, licenses, `THIRD_PARTY_LICENSES.txt`), the checksums `SHA256SUMS` and a build provenance attestation.
    This is exactly the release the app's update check looks for.
 
 The GitHub link and the update check use the `repository` field in `Cargo.toml`.
@@ -194,6 +229,7 @@ The GitHub link and the update check use the `repository` field in `Cargo.toml`.
 ├── assets/fonts/      Inter Tight, Martian Mono + their licenses (SIL OFL 1.1)
 ├── assets/icon/       App icon: SVG source, PNG and Windows ICO
 ├── build.rs           Embeds the icon into the Windows executable
+├── about.toml, about.hbs  Accepted licenses and template for THIRD_PARTY_LICENSES.txt (cargo about)
 ├── docs/screenshots/
 ├── scripts/           build.ps1 / build.sh (build + tests)
 └── .github/workflows/ CI and release
@@ -207,9 +243,12 @@ See [LICENSE](LICENSE) for the full text.
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
-### Third-party fonts
+### Third-party components
+
+The licenses of all Rust crates contained in the program are listed in `THIRD_PARTY_LICENSES.txt`,
+which every release archive contains (generated with `cargo about generate about.hbs -o THIRD_PARTY_LICENSES.txt`).
 
 The embedded fonts keep their own license, the [SIL Open Font License 1.1](https://openfontlicense.org), which permits bundling them with software under any license:
 
 - **Inter Tight** – © 2022 The Inter Project Authors ([rsms/inter-tight](https://github.com/rsms/inter-tight)), see [assets/fonts/InterTight-OFL.txt](assets/fonts/InterTight-OFL.txt)
-- **Martian Mono** – © 2021 The Martian Mono Project Authors ([evilmartians/mono](https://github.com/evilmartians/mono)), see [assets/fonts/MartianMono-OFL.txt](assets/fonts/MartianMono-OFL.txt). The embedded file is the *Nerd Font Mono* variant from [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts).
+- **Martian Mono** – © 2021 The Martian Mono Project Authors ([evilmartians/mono](https://github.com/evilmartians/mono)), see [assets/fonts/MartianMono-OFL.txt](assets/fonts/MartianMono-OFL.txt). The embedded file is *Martian Mono Std Regular* from release v1.1.0.

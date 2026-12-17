@@ -4,9 +4,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 
 use eframe::egui::{
-    self, Align, Button, FontId, Frame, Id, Layout, Margin, Modal, OpenUrl, Rect, RichText, Role,
-    Stroke, StrokeKind, TextEdit, ThemePreference, Ui, Vec2, ViewportCommand, WidgetInfo, vec2,
+    self, Align, Button, FontId, Frame, Id, LayerId, Layout, Margin, Modal, OpenUrl, Rect,
+    RichText, Role, Stroke, StrokeKind, TextEdit, ThemePreference, Ui, UiBuilder, Vec2,
+    ViewportCommand, WidgetInfo, vec2,
 };
+use eframe::emath::TSTransform;
 use serde::{Deserialize, Serialize};
 
 use crate::convert::{BitWidth, ParseError, Radix, Signedness, Value, range};
@@ -36,6 +38,9 @@ pub const CONTENT_MARGIN: f32 = 12.0;
 const RESIZE_SETTLE_SECONDS: f64 = 0.4;
 /// Tolerance (points) for "window already fits the content".
 const FIT_TOLERANCE: f32 = 2.0;
+/// Time without size changes after which a live-scaled frame is replaced by
+/// a crisp one at the real zoom (see [`HexaBitApp::live_scale`]).
+const LIVE_SCALE_SETTLE_SECONDS: f64 = 0.15;
 
 /// Everything that is remembered between sessions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,10 +90,15 @@ struct Field {
 #[derive(Debug, Default)]
 struct WindowFit {
     fitted_once: bool,
+    /// Frames rendered at zoom 1 while waiting for the first fit.
+    zoom_one_frames: u8,
     /// Minimum window size last sent to eframe (physical pixels).
     min_size_px: Vec2,
     last_size: Vec2,
     last_change: f64,
+    /// Physical window size of the last frame and when it last changed.
+    last_physical: Vec2,
+    last_physical_change: f64,
 }
 
 enum UpdateState {
@@ -110,6 +120,11 @@ pub struct HexaBitApp {
     /// Screen rectangle of the content (without margins) of the last frame.
     content_rect: Rect,
     window_fit: WindowFit,
+    /// While the window is being resized the zoom stays fixed and the finished
+    /// frame is only scaled by this factor: no re-layout and no re-rendering of
+    /// the fonts per frame, so resizing stays smooth. Once the size settles,
+    /// the real zoom is applied and the frame is crisp again.
+    live_scale: f32,
     show_about: bool,
     show_update: bool,
     update_state: UpdateState,
@@ -117,6 +132,8 @@ pub struct HexaBitApp {
     /// Menu entry handling: target paths and the executable to copy.
     installer: Option<(install::Layout, PathBuf)>,
     install_dialog: Option<InstallDialog>,
+    /// Asking whether to really remove the application menu entry.
+    confirm_remove: bool,
 }
 
 /// Result of adding to / removing from the application menu.
@@ -148,6 +165,7 @@ impl HexaBitApp {
             fields: Default::default(),
             theme_applied: false,
             auto_scale: true,
+            live_scale: 1.0,
             matrix_width: None,
             design_size: None,
             content_rect: Rect::NOTHING,
@@ -158,6 +176,7 @@ impl HexaBitApp {
             update_checker: Arc::new(update::check_for_updates),
             installer: None,
             install_dialog: None,
+            confirm_remove: false,
         };
         app.refresh_fields(None);
         app
@@ -181,6 +200,10 @@ impl HexaBitApp {
 
     pub fn is_install_dialog_open(&self) -> bool {
         self.install_dialog.is_some()
+    }
+
+    pub fn is_remove_confirmation_open(&self) -> bool {
+        self.confirm_remove
     }
 
     /// Window size needed to show the content with [`CONTENT_MARGIN`] on all
@@ -290,12 +313,49 @@ impl HexaBitApp {
             // Ctrl +/- would be overridden immediately, so switch it off.
             ctx.options_mut(|o| o.zoom_with_keyboard = false);
             if self.window_fit.fitted_once {
-                scaling::apply(ctx, self.design_size.unwrap_or(scaling::BASE_SIZE));
+                self.update_zoom(ctx);
             } else {
                 // Start at zoom 1, ignoring a zoom egui restored from the last
                 // session; the window is fitted to the content first.
                 ctx.set_zoom_factor(1.0);
             }
+        }
+    }
+
+    /// Follows the window size with the zoom – live-scaled while resizing,
+    /// with the real zoom once the size has settled.
+    fn update_zoom(&mut self, ctx: &egui::Context) {
+        let design = self.design_size.unwrap_or(scaling::BASE_SIZE);
+        let (now, physical) =
+            ctx.input(|i| (i.time, i.content_rect().size() * i.pixels_per_point()));
+        let fit = &mut self.window_fit;
+        if (physical - fit.last_physical).abs().max_elem() > 0.5 {
+            fit.last_physical = physical;
+            fit.last_physical_change = now;
+        }
+        let resizing = now - fit.last_physical_change < LIVE_SCALE_SETTLE_SECONDS;
+        if resizing {
+            self.live_scale = scaling::target_zoom(ctx, design) / ctx.zoom_factor();
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                LIVE_SCALE_SETTLE_SECONDS,
+            ));
+        } else {
+            self.live_scale = 1.0;
+            scaling::apply(ctx, design);
+        }
+    }
+
+    /// Scales everything drawn this frame by [`Self::live_scale`].
+    fn apply_live_scale(&self, ctx: &egui::Context) {
+        if (self.live_scale - 1.0).abs() < 0.001 {
+            return;
+        }
+        let transform = TSTransform::from_scaling(self.live_scale);
+        let mut layers: Vec<LayerId> = ctx.memory(|m| m.layer_ids().collect());
+        layers.push(LayerId::background());
+        layers.dedup();
+        for layer in layers {
+            ctx.transform_layer_shapes(layer, transform);
         }
     }
 
@@ -340,6 +400,14 @@ impl HexaBitApp {
             // takes effect in the next frame), then fit the window once.
             let native = ctx.native_pixels_per_point().unwrap_or(1.0);
             if (ctx.pixels_per_point() - native).abs() > 0.001 {
+                fit.zoom_one_frames = 0;
+                ctx.request_repaint();
+                return;
+            }
+            // eframe converts the monitor size *before* each frame with the
+            // zoom of the previous one, so it is only correct one frame later.
+            if fit.zoom_one_frames < 1 {
+                fit.zoom_one_frames += 1;
                 ctx.request_repaint();
                 return;
             }
@@ -379,6 +447,42 @@ impl HexaBitApp {
         self.prepare_context(&ctx);
         self.poll_update_check();
 
+        let menu = if (self.live_scale - 1.0).abs() < 0.001 {
+            self.panels(ui)
+        } else {
+            // Lay out on the area that fills the window once scaled, so that
+            // nothing is cut off or scrolls while the window shrinks.
+            let full = ui.max_rect();
+            let rect = Rect::from_min_size(full.min, full.size() / self.live_scale);
+            ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+                ui.set_clip_rect(rect);
+                self.panels(ui)
+            })
+            .inner
+        };
+
+        // The matrix defines the width, the stacked rows the height.
+        if let Some(width) = self.matrix_width {
+            self.design_size = Some(vec2(
+                width + 2.0 * CONTENT_MARGIN,
+                menu.height() + self.content_rect.height() + 2.0 * CONTENT_MARGIN,
+            ));
+        }
+        if self.auto_scale {
+            self.fit_window(&ctx);
+        }
+
+        self.about_dialog(&ctx);
+        self.update_dialog(&ctx);
+        self.confirm_remove_dialog(&ctx);
+        self.install_dialog(&ctx);
+        if self.auto_scale {
+            self.apply_live_scale(&ctx);
+        }
+    }
+
+    /// Menu bar and content; returns the rectangle of the menu bar.
+    fn panels(&mut self, ui: &mut Ui) -> Rect {
         let menu = egui::Panel::top("menu")
             .show(ui, |ui| self.menu_bar(ui))
             .response
@@ -399,21 +503,7 @@ impl HexaBitApp {
                 self.content_rect = ui.min_rect();
             });
         });
-
-        // The matrix defines the width, the stacked rows the height.
-        if let Some(width) = self.matrix_width {
-            self.design_size = Some(vec2(
-                width + 2.0 * CONTENT_MARGIN,
-                menu.height() + self.content_rect.height() + 2.0 * CONTENT_MARGIN,
-            ));
-        }
-        if self.auto_scale {
-            self.fit_window(&ctx);
-        }
-
-        self.about_dialog(&ctx);
-        self.update_dialog(&ctx);
-        self.install_dialog(&ctx);
+        menu
     }
 
     fn menu_bar(&mut self, ui: &mut Ui) {
@@ -424,7 +514,7 @@ impl HexaBitApp {
                     let place = t.place(layout.platform);
                     if layout.is_installed() {
                         if ui.button(fill(t.menu_remove_from, &[&place])).clicked() {
-                            self.remove_from_app_menu();
+                            self.confirm_remove = true;
                         }
                     } else {
                         let hint = fill(t.menu_add_hint, &[&layout.program.display(), &place]);
@@ -806,6 +896,7 @@ impl HexaBitApp {
             Ok(Removal::ProgramDeletedOnExit) => {
                 (fill(t.install_removed_on_exit, &[&place]), false)
             }
+            Ok(Removal::NotOurs) => (fill(t.install_not_ours, &[&place]), true),
             Err(e) => (fill(t.install_remove_failed, &[&place, &e]), true),
         };
         self.install_dialog = Some(InstallDialog {
@@ -813,6 +904,42 @@ impl HexaBitApp {
             detail: None,
             error,
         });
+    }
+
+    /// Asks before removing the application menu entry (Remove / Cancel).
+    fn confirm_remove_dialog(&mut self, ctx: &egui::Context) {
+        if !self.confirm_remove {
+            return;
+        }
+        let Some((layout, _)) = &self.installer else {
+            self.confirm_remove = false;
+            return;
+        };
+        let t = self.t();
+        let place = t.place(layout.platform);
+        let mut remove = false;
+        let modal = Modal::new(Id::unique("confirm_remove")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.heading(APP_NAME);
+            ui.add_space(4.0);
+            ui.label(fill(t.install_remove_confirm, &[&place]));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button(t.install_remove_button).clicked() {
+                    remove = true;
+                    ui.close();
+                }
+                if ui.button(t.cancel).clicked() {
+                    ui.close();
+                }
+            });
+        });
+        if modal.should_close() {
+            self.confirm_remove = false;
+        }
+        if remove {
+            self.remove_from_app_menu();
+        }
     }
 
     fn install_dialog(&mut self, ctx: &egui::Context) {
@@ -945,6 +1072,12 @@ impl eframe::App for HexaBitApp {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.settings.store(storage);
+    }
+
+    /// The panel colour: while shrinking the window, the live-scaled frame
+    /// briefly leaves a strip uncovered, which then matches the theme.
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.panel_fill.to_normalized_gamma_f32()
     }
 }
 
