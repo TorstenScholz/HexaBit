@@ -276,11 +276,16 @@ impl Value {
 
     /// Readable output: hex in groups of four digits, binary in nibbles.
     pub fn format_grouped(&self, radix: Radix) -> String {
-        let compact = self.format(radix);
-        match radix {
-            Radix::Hex | Radix::Bin => group_from_right(&compact, 4),
-            Radix::Dec | Radix::Oct => compact,
-        }
+        group_digits(radix, &self.format(radix))
+    }
+}
+
+/// Groups compact digits for display like [`Value::format_grouped`]: hex
+/// and binary in blocks of four, counted from the right.
+pub fn group_digits(radix: Radix, digits: &str) -> String {
+    match radix {
+        Radix::Hex | Radix::Bin => group_from_right(digits, 4),
+        Radix::Dec | Radix::Oct => digits.to_string(),
     }
 }
 

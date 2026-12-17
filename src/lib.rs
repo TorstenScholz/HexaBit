@@ -8,6 +8,10 @@ pub mod convert;
 pub mod fonts;
 pub mod i18n;
 pub mod install;
+pub mod keypad;
+pub mod layout;
 pub mod scaling;
 pub mod update;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 pub mod window_aspect;
