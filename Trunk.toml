@@ -1,0 +1,20 @@
+# Web version (PWA): `trunk serve` for development, `trunk build --release`
+# for publishing (GitHub Pages adds `--public-url /HexaBit/`, see
+# .github/workflows/pages.yml).
+
+[build]
+target = "index.html"
+dist = "dist"
+# Fixed file names, so the service worker (web/sw.js) can list them.
+filehash = false
+
+# Writes the version and a hash of the built files into the service worker,
+# so every new build is picked up as an update.
+[[hooks]]
+stage = "post_build"
+command = "sh"
+command_arguments = ["web/stamp-sw.sh"]
+
+[hooks.windows]
+command = "pwsh"
+command_arguments = ["-NoProfile", "-File", "web/stamp-sw.ps1"]

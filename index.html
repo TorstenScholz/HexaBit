@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <!-- viewport-fit=cover: draw under notch and home indicator, the CSS
+         below keeps the app inside the safe area. No zooming: fast taps on
+         the bits must not zoom the page. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+    <title>HexaBit</title>
+    <meta name="description" content="Converts between decimal, hexadecimal, binary and octal (signed/unsigned, 8–64 bit)">
+
+    <!-- PWA: installable, works offline (see web/sw.js) -->
+    <link data-trunk rel="copy-file" href="web/manifest.json">
+    <link data-trunk rel="copy-file" href="web/sw.js">
+    <link data-trunk rel="copy-dir" href="web/icons">
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/png" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="HexaBit">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#f8f8f8" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#1b1b1b" media="(prefers-color-scheme: dark)">
+
+    <!-- wasm-opt has to know the WebAssembly features Rust uses by default
+         (all supported by Safari 15+ and current browsers). -->
+    <link data-trunk rel="rust" data-bin="hexabit" data-wasm-opt="2"
+          data-wasm-opt-params="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue">
+
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            /* no pull-to-refresh, no rubber-band scrolling of the page */
+            overscroll-behavior: none;
+            /* no double-tap zoom, no pinch zoom: egui handles all touches */
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            -webkit-text-size-adjust: 100%;
+            /* replaced by the app's panel colour once it runs */
+            background: #f8f8f8;
+            font-family: -apple-system, system-ui, sans-serif;
+        }
+        @media (prefers-color-scheme: dark) {
+            html, body { background: #1b1b1b; color: #ccc; }
+        }
+        /* The app stays inside the safe area (notch, rounded corners, home indicator). */
+        #app {
+            position: fixed;
+            top: env(safe-area-inset-top, 0px);
+            right: env(safe-area-inset-right, 0px);
+            bottom: env(safe-area-inset-bottom, 0px);
+            left: env(safe-area-inset-left, 0px);
+        }
+        #hexabit_canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #888;
+            font-size: 16px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <canvas id="hexabit_canvas"></canvas>
+        <div id="loading">Loading HexaBit…</div>
+    </div>
+
+    <script>
+        // Safari ignores user-scalable=no; stop pinch and double-tap zoom here.
+        document.addEventListener("gesturestart", (e) => e.preventDefault());
+        document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
+
+        // Service worker: offline use and updates. A new version is installed
+        // in the background and waits; the app then offers "update", which
+        // calls hexabitApplyUpdate() (see src/web.rs).
+        if ("serviceWorker" in navigator) {
+            window.addEventListener("load", () => {
+                navigator.serviceWorker.register("sw.js").then((registration) => {
+                    const markWaiting = () => {
+                        // Only an update, not the very first installation.
+                        if (registration.waiting && navigator.serviceWorker.controller) {
+                            window.hexabitUpdateReady = true;
+                        }
+                    };
+                    markWaiting();
+                    registration.addEventListener("updatefound", () => {
+                        const worker = registration.installing;
+                        if (worker) {
+                            worker.addEventListener("statechange", () => {
+                                if (worker.state === "installed") markWaiting();
+                            });
+                        }
+                    });
+                    window.hexabitApplyUpdate = () => {
+                        if (registration.waiting) {
+                            window.hexabitUpdating = true;
+                            registration.waiting.postMessage("skipWaiting");
+                        }
+                    };
+                    // An installed app may stay open for days: look again
+                    // whenever it comes back to the foreground.
+                    document.addEventListener("visibilitychange", () => {
+                        if (document.visibilityState === "visible") registration.update();
+                    });
+                }).catch((error) => console.warn("Service worker not registered:", error));
+
+                navigator.serviceWorker.addEventListener("controllerchange", () => {
+                    if (window.hexabitUpdating) {
+                        window.hexabitUpdating = false;
+                        window.location.reload();
+                    }
+                });
+            });
+        }
+    </script>
+</body>
+</html>

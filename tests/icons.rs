@@ -15,9 +15,32 @@ use image::{ExtendedColorType, ImageReader};
 const ICO_SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
 /// Stand-alone PNG sizes (window icon, README, macOS/Linux packaging).
 const PNG_SIZES: [u32; 2] = [256, 512];
+/// Icons of the web version (PWA): file name, size and whether the
+/// background fills the whole square. Full-bleed icons are for systems that
+/// cut their own shape (iOS home screen, Android "maskable" icons); the
+/// transparent corners would otherwise turn black.
+const WEB_ICONS: [(&str, u32, bool); 4] = [
+    ("icon-192.png", 192, false),
+    ("icon-512.png", 512, false),
+    ("icon-maskable-512.png", 512, true),
+    ("apple-touch-icon.png", 180, true),
+];
 
 fn icon_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/icon")
+}
+
+fn web_icon_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web/icons")
+}
+
+fn parse(svg: &[u8]) -> resvg::usvg::Tree {
+    resvg::usvg::Tree::from_data(
+        svg,
+        &resvg::usvg::Options::default(),
+        &resvg::usvg::Resolvers::default(),
+    )
+    .expect("parse SVG")
 }
 
 fn render(tree: &resvg::usvg::Tree, size: u32) -> Vec<u8> {
@@ -43,12 +66,7 @@ fn render(tree: &resvg::usvg::Tree, size: u32) -> Vec<u8> {
 #[ignore = "regenerates the icon files from the SVG source"]
 fn generate_icons() {
     let svg = std::fs::read(icon_dir().join("hexabit.svg")).expect("read SVG");
-    let tree = resvg::usvg::Tree::from_data(
-        &svg,
-        &resvg::usvg::Options::default(),
-        &resvg::usvg::Resolvers::default(),
-    )
-    .expect("parse SVG");
+    let tree = parse(&svg);
 
     for size in PNG_SIZES {
         let path = icon_dir().join(format!("hexabit-{size}.png"));
@@ -74,6 +92,39 @@ fn generate_icons() {
     IcoEncoder::new(file)
         .encode_images(&frames)
         .expect("write ICO");
+
+    // Web icons; the full-bleed variant simply has no rounded corners.
+    let square = String::from_utf8(svg)
+        .expect("SVG is UTF-8")
+        .replacen(r#" rx="112""#, "", 1);
+    let square = parse(square.as_bytes());
+    std::fs::create_dir_all(web_icon_dir()).expect("create web/icons");
+    for (name, size, full_bleed) in WEB_ICONS {
+        let path = web_icon_dir().join(name);
+        let source = if full_bleed { &square } else { &tree };
+        image::save_buffer(
+            &path,
+            &render(source, size),
+            size,
+            size,
+            ExtendedColorType::Rgba8,
+        )
+        .expect("save PNG");
+        println!("saved: {}", path.display());
+    }
+}
+
+#[test]
+fn web_icons_have_their_sizes() {
+    for (name, size, full_bleed) in WEB_ICONS {
+        let image = ImageReader::open(web_icon_dir().join(name))
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .decode()
+            .expect("valid PNG");
+        assert_eq!((image.width(), image.height()), (size, size), "{name}");
+        let corner = image.to_rgba8().get_pixel(0, 0)[3];
+        assert_eq!(corner, if full_bleed { 255 } else { 0 }, "{name}");
+    }
 }
 
 #[test]
