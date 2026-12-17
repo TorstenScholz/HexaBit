@@ -7,6 +7,23 @@ Individual bits can be toggled with a click. The user interface is available in 
 
 ![Main window (light)](docs/screenshots/main_light.png)
 
+## Contents
+
+- [Acknowledgements](#acknowledgements)
+- [Features](#features)
+- [Input formats](#input-formats)
+- [Download and installation](#download-and-installation)
+  - [Security warning on the first start](#security-warning-on-the-first-start)
+  - [Checking a download](#checking-a-download)
+  - [Try it first, keep it later](#try-it-first-keep-it-later)
+  - [Privacy](#privacy)
+- [Building from source](#building-from-source)
+- [Tests](#tests)
+- [Publishing a new version](#publishing-a-new-version)
+- [Project structure](#project-structure)
+- [License](#license)
+  - [Third-party components](#third-party-components)
+
 ## Acknowledgements
 
 HexaBit is a modern reinterpretation of **“HEX-DEZ-BIN” (2008) by André Räppel**, a small Windows tool for converting between hexadecimal, decimal and binary, signed and unsigned.

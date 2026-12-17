@@ -3,7 +3,6 @@
 
 use eframe::egui;
 use hexabit::app::{APP_NAME, HexaBitApp, window_sizes};
-use hexabit::update::CURRENT_VERSION;
 
 /// The app was called "HexBinCalc" up to 1.0.1: take over its settings once.
 fn migrate_old_settings() {
@@ -23,7 +22,8 @@ fn main() -> eframe::Result {
     migrate_old_settings();
     let (size, min_size) = window_sizes();
     let viewport = egui::ViewportBuilder::default()
-        .with_title(format!("{APP_NAME} {CURRENT_VERSION}"))
+        // Just the name: the version is shown at the right of the menu bar.
+        .with_title(APP_NAME)
         .with_inner_size(size)
         .with_min_inner_size(min_size)
         .with_icon(
