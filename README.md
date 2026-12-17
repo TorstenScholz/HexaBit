@@ -17,6 +17,10 @@ Individual bits can be toggled with a click. The user interface is available in 
   - [Checking a download](#checking-a-download)
   - [Try it first, keep it later](#try-it-first-keep-it-later)
   - [Privacy](#privacy)
+- [Web version (PWA)](#web-version-pwa)
+  - [On iPhone and iPad](#on-iphone-and-ipad)
+  - [Updates and offline use](#updates-and-offline-use)
+  - [Building the web version](#building-the-web-version)
 - [Building from source](#building-from-source)
 - [Tests](#tests)
 - [Publishing a new version](#publishing-a-new-version)
@@ -154,11 +158,70 @@ Nothing is downloaded or installed automatically.
 
 Settings are stored per user (settings of the former name *HexBinCalc* are taken over automatically): `%APPDATA%\HexaBit\data` on Windows, `~/.local/share/hexabit` on Linux and `~/Library/Application Support/HexaBit` on macOS.
 
+## Web version (PWA)
+
+HexaBit also runs in the browser, mainly for iPhone and iPad:
+**<https://torstenscholz.github.io/HexaBit/>**
+
+It is the same program, compiled to WebAssembly – same conversions, same checks, same languages and themes.
+What differs:
+
+- **The layout follows the screen width**, not the device. Below about 600 points (phones in portrait) the
+  layout is narrow: compact ☰ menu, the four fields fixed at the top, below them the bit matrix with one
+  byte per row (only the bytes of the selected bit width). Wider screens (tablets, browser windows) show the
+  desktop layout with two or four bytes per row, so every bit stays big enough to tap.
+- **On touch screens the fields are display-only.** Tap a field to open the on-screen keypad (0–9, A–F, ±, ⌫);
+  only the digits of that number system are active, ± only for signed decimal values. The first digit
+  replaces the value, invalid or out-of-range input is shown with a red frame and in the status line, just
+  like typed input. Close the keypad with *× close* or by tapping anywhere else. The system keyboard never appears.
+- **With mouse and keyboard** (desktop browsers) the fields stay normal text fields.
+- **Phones in landscape** show a hint to turn the device upright.
+- *Add to Start menu* and *Check for updates* do not exist in the browser – see below for updates.
+- The language follows the browser, settings are kept in the browser's local storage.
+
+### On iPhone and iPad
+
+Open the address in Safari, tap *Share* → *Add to Home Screen*. HexaBit then starts like an app, full screen and
+without the browser bar. The display respects the notch and the home indicator, and zooming by double tap or
+pinch is switched off so that fast taps on the bits do not zoom.
+
+### Updates and offline use
+
+A service worker keeps all files of the web version on the device: after the first visit HexaBit works offline.
+When a new version has been published, it is downloaded in the background on the next start; a button
+*New version available – update* then appears below the menu bar. Tap it to switch to the new version.
+GitHub Pages caches files for about 10 minutes, so a new version can take a little while to show up.
+
+The web version makes no network requests of its own and collects no data. Loading the page from GitHub Pages
+is an ordinary web request (see the [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement)).
+
+### Building the web version
+
+Requirements: the WebAssembly target and [Trunk](https://trunkrs.dev/):
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install trunk --locked
+```
+
+```sh
+trunk serve                                    # development server on http://127.0.0.1:8080/
+trunk build --release --public-url /HexaBit/   # what GitHub Pages publishes, in dist/
+```
+
+Trunk downloads `wasm-bindgen` and `wasm-opt` itself. After each build a hook writes the version from
+`Cargo.toml` and a hash of the built files into the service worker (`web/stamp-sw.sh`, on Windows
+`web/stamp-sw.ps1`), so every build is recognised as an update. Note that service worker and clipboard only work
+over HTTPS or on `localhost`, not via a plain LAN address.
+
+The workflow `.github/workflows/pages.yml` builds the web version and publishes it on GitHub Pages.
+
 ## Building from source
 
 ### Requirements
 
-- [Rust](https://rustup.rs/) **1.95** or newer
+- [Rust](https://rustup.rs/) **1.95** or newer, plus the WebAssembly target for the web check of the build scripts
+  (`rustup target add wasm32-unknown-unknown`)
 - **Windows:** Visual Studio Build Tools with the “C++ build tools” workload (for the MSVC linker):
   ```powershell
   winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
@@ -204,11 +267,14 @@ cargo fmt --all
 |---|---|---|
 | **Unit tests** | `src/convert.rs`, `src/update.rs`, `src/i18n.rs`, `src/scaling.rs`, `src/window_aspect.rs`, `src/install.rs` | Value ranges of all bit widths, boundaries and overflow (e.g. 255/256 at 8 bit), two's complement, prefixes and separators, invalid characters, formatting, bit operations, byte swap, IEEE 754, version comparison (numeric, not lexical: `0.10.0` > `0.9.0`), parsing the release response, completeness of both languages with matching placeholders, locale detection, zoom calculation for window sizes and display scaling factors, keeping the aspect ratio and minimum size while resizing (all borders and corners), menu entry paths per system, Linux `.desktop` and macOS bundle files, adding and removing (also from the installed copy itself) |
 | **Property tests** ([proptest](https://github.com/proptest-rs/proptest)) | `src/convert.rs` | For thousands of random values: format → parse gives back the same value (all number systems, widths and signs). Results agree with Rust's `i8`…`i64`/`u8`…`u64`. NOT, byte swap and negation applied twice cancel out, and arbitrary input never panics. |
+| **Web layout** | `src/layout.rs`, `src/keypad.rs` | Choice of narrow/wide/rotate by screen size, bytes per row with bits big enough to tap, hidden or greyed out bytes, keypad layouts, enabled keys per number system and sign, typing, deleting, sign change and checking the result like typed input |
+| **Web UI tests** | `tests/web_ui.rs` | The web layout at iPhone and iPad sizes (portrait and landscape) and in a desktop browser: switching at the width threshold, bytes per row, tapping bits, opening and closing the keypad (also by tapping outside), the edited field stays visible above the keypad, valid and invalid digits, range errors, ±, rotate hint, menus without Quit and update check, update button |
 | **UI tests** ([egui_kittest](https://github.com/emilk/egui/tree/main/crates/egui_kittest)) | `tests/ui.rs` | Drive the real interface without a window: typing, clicking bits, switching bit width and sign, errors, operations, **alignment of the bit matrix**, switching languages, applying and tracking the theme, **saving and restoring settings**, adding to and removing from the Start menu (including the confirmation with Cancel), help menu, about dialog with credits, update dialog (with a simulated response instead of network access) |
-| **Icon** | `tests/icons.rs` | Checks the window icon (PNG) and the Windows icon (all ICO sizes). After changing `assets/icon/hexabit.svg`, regenerate the files with `cargo test --test icons -- --ignored` |
+| **Icon** | `tests/icons.rs` | Checks the window icon (PNG), the Windows icon (all ICO sizes) and the icons of the web version. After changing `assets/icon/hexabit.svg`, regenerate the files with `cargo test --test icons -- --ignored` |
 | **Screenshots** | `tests/screenshots.rs` | Generates the images in `docs/screenshots/`. Needs a GPU or software renderer, so it only runs on request: `cargo test --test screenshots -- --ignored` |
 
-In addition, GitHub Actions runs formatting, Clippy, build and tests on Windows, Linux and macOS for every push (`.github/workflows/ci.yml`).
+In addition, GitHub Actions runs formatting, Clippy, build and tests on Windows, Linux and macOS for every push (`.github/workflows/ci.yml`),
+and checks and builds the web version (Clippy for `wasm32`, Trunk build).
 Once a week and on every push it also checks the dependencies for known vulnerabilities (`cargo audit`) and for licenses that are not accepted in `about.toml` (`cargo about`).
 
 ## Publishing a new version
@@ -238,18 +304,25 @@ The GitHub link and the update check use the `repository` field in `Cargo.toml`.
 │   ├── scaling.rs     Scales the UI with window size and display scaling
 │   ├── window_aspect.rs Keeps the aspect ratio while resizing (native on Windows)
 │   ├── install.rs     Adds the app to / removes it from the Start menu (all systems)
-│   └── update.rs      Version check via the GitHub releases API
+│   ├── update.rs      Version check via the GitHub releases API (desktop)
+│   ├── app/web_layout.rs  Web version: narrow/wide layout, keypad, rotate hint
+│   ├── layout.rs      Web version: layout by screen size (no GUI)
+│   ├── keypad.rs      Web version: on-screen keypad logic (no GUI)
+│   └── web.rs         Web version: browser glue (language, touch, service worker)
 ├── tests/
 │   ├── ui.rs          UI tests
+│   ├── web_ui.rs      UI tests of the web layout
 │   ├── icons.rs       Checks the icon files and regenerates them from the SVG
 │   └── screenshots.rs Generates the README screenshots
 ├── assets/fonts/      Inter Tight, Martian Mono + their licenses (SIL OFL 1.1)
 ├── assets/icon/       App icon: SVG source, PNG and Windows ICO
+├── index.html, Trunk.toml  Web version: page and build configuration
+├── web/               Web version: manifest, service worker, icons, build hook
 ├── build.rs           Embeds the icon into the Windows executable
 ├── about.toml, about.hbs  Accepted licenses and template for THIRD_PARTY_LICENSES.txt (cargo about)
 ├── docs/screenshots/
 ├── scripts/           build.ps1 / build.sh (build + tests)
-└── .github/workflows/ CI and release
+└── .github/workflows/ CI, release and GitHub Pages
 ```
 
 ## License
