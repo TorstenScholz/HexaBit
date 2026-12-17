@@ -1,0 +1,72 @@
+name: Web version (GitHub Pages)
+
+# Builds the web version (PWA) with Trunk and publishes it on GitHub Pages
+# under https://torstenscholz.github.io/HexaBit/.
+#
+# The github-pages environment only accepts the branches allowed in the
+# repository settings (Settings → Environments → github-pages).
+on:
+  push:
+    branches: [main, feature/pwa]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a newer push replaces a waiting one, but a
+# running deployment is finished.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: trunk,cargo-about
+
+      # No cache: what is published is built from scratch.
+      - name: Trunk build
+        run: trunk build --release --public-url /HexaBit/
+
+      # Licenses of HexaBit, its fonts and all crates in the web version.
+      - name: Licenses
+        run: |
+          cargo about generate --fail about.hbs -o THIRD_PARTY_LICENSES.txt
+          mkdir -p dist/licenses
+          cp LICENSE THIRD_PARTY_LICENSES.txt assets/fonts/*-OFL.txt dist/licenses/
+
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

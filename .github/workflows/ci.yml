@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
   pull_request:
   # Weekly, so that newly published vulnerabilities in dependencies show up
   # even when nothing is pushed.
@@ -55,6 +55,33 @@ jobs:
 
       - name: Tests
         run: cargo test --no-fail-fast
+
+  web:
+    name: Web version (wasm)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: trunk
+
+      - name: Clippy (wasm32)
+        run: cargo clippy --target wasm32-unknown-unknown -- -D warnings
+
+      # Same build as the GitHub Pages deployment (see pages.yml).
+      - name: Trunk build
+        run: trunk build --release --public-url /HexaBit/
 
   audit:
     name: Security audit and licenses
